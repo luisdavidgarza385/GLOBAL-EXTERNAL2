@@ -6,7 +6,15 @@ let state = {
   activeUsers: 0,
 };
 let activeTab = "create";
+let activeFilter = "all";
 let lastCreated = [];
+
+const TAB_TITLES = {
+  create: "Crear Licencias",
+  licenses: "Licencias",
+  resellers: "Sub-Resellers",
+  logs: "Log en Vivo",
+};
 
 async function api(url, body) {
   const opts = {
@@ -26,14 +34,15 @@ async function api(url, body) {
 
 function switchTab(tab) {
   activeTab = tab;
-  const tabs = ["create", "licenses", "resellers", "logs"];
-  for (const t of tabs) {
+  for (const t of ["create", "licenses", "resellers", "logs"]) {
     const sec = document.getElementById(`tab-${t}`);
     if (sec) sec.classList.toggle("hidden", t !== tab);
   }
   for (const btn of document.querySelectorAll(".nav-btn")) {
     btn.classList.toggle("active", btn.dataset.tab === tab);
   }
+  const topTitle = document.getElementById("topbarTitle");
+  if (topTitle) topTitle.textContent = TAB_TITLES[tab] || "Panel";
 }
 
 async function adminLogin() {
@@ -71,12 +80,10 @@ async function refresh() {
 
 function applyRoleUI() {
   const isAdmin = !state.user || state.user.role === "admin";
-  const subEl = document.getElementById("roleSubtitle");
-  if (isAdmin) {
-    subEl.textContent = "Gestión de Licencias & Sub-Resellers · Admin: David";
-  } else {
-    subEl.textContent = `Panel Sub-Reseller · Sesión: ${state.user.username}`;
-  }
+  const name = state.user?.username || "David";
+  document.getElementById("userDisplayName").textContent = name;
+  document.getElementById("userAvatar").textContent = name.slice(0, 1).toUpperCase();
+  document.getElementById("roleSubtitle").textContent = isAdmin ? "Administrador" : "Sub-Reseller";
   document.getElementById("navResellersBtn").classList.toggle("hidden", !isAdmin);
   document.getElementById("btnDeleteAll").classList.toggle("hidden", !isAdmin);
   if (!isAdmin && activeTab === "resellers") switchTab("create");
@@ -84,7 +91,7 @@ function applyRoleUI() {
 
 function fmtDate(d) {
   if (!d || d === "permanente") return "Permanente";
-  return new Date(d).toLocaleString("es-MX");
+  return new Date(d).toLocaleString("es-MX", { dateStyle: "short", timeStyle: "short" });
 }
 
 function makeBtn(label, cls, onClick) {
@@ -113,23 +120,48 @@ function copyKey(k, targetId = "licActionMsg") {
   setMsg(`Copiada: ${k}`, targetId);
 }
 
+function updatePreview() {
+  const prefix = (document.getElementById("prefixInput").value || "GLOBAL")
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "")
+    .slice(0, 10) || "GLOBAL";
+  const custom = (document.getElementById("customKeyInput").value || "")
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, "");
+  const count = Math.min(Math.max(Math.floor(Number(document.getElementById("countInput").value || 1)), 1), 100);
+  const daysRaw = Number(document.getElementById("daysInput").value);
+  const days = Number.isFinite(daysRaw) && daysRaw >= 0 ? Math.floor(daysRaw) : 0;
+
+  document.getElementById("previewKeyTxt").textContent = custom || `${prefix}-XXXX-XXXX-XXXX`;
+  document.getElementById("previewDaysTxt").textContent = days === 0 ? "Permanente" : `${days} día(s)`;
+  document.getElementById("previewCountTxt").textContent = custom ? "1 clave manual" : `${count} clave(s)`;
+
+  for (const chip of document.querySelectorAll("[data-days]")) {
+    chip.classList.toggle("active", Number(chip.dataset.days) === days);
+  }
+}
+
 function renderRecentCreated() {
   const wrap = document.getElementById("recentCreatedWrap");
   const body = document.getElementById("recentCreatedBody");
+  const copyAllBtn = document.getElementById("btnCopyAllCreated");
   if (!lastCreated.length) {
     wrap.classList.add("hidden");
+    copyAllBtn.classList.add("hidden");
     body.replaceChildren();
     return;
   }
   wrap.classList.remove("hidden");
+  copyAllBtn.classList.toggle("hidden", lastCreated.length < 2);
   body.replaceChildren();
   for (const c of lastCreated) {
     const tr = document.createElement("tr");
     tr.appendChild(makeCell(c.key, "mono"));
     tr.appendChild(makeCell(fmtDate(c.expiresAt)));
-    tr.appendChild(makeCell(c.note || "-"));
     const td = document.createElement("td");
-    td.appendChild(makeBtn("Copiar", "btn-ghost", () => copyKey(c.key, "actionMsg")));
+    td.style.textAlign = "right";
+    td.appendChild(makeBtn("Copiar", "btn-secondary btn-sm", () => copyKey(c.key, "actionMsg")));
     tr.appendChild(td);
     body.appendChild(tr);
   }
@@ -140,27 +172,32 @@ function renderAll() {
   const resellers = state.resellers || [];
   const q = (document.getElementById("searchInput").value || "").trim().toLowerCase();
 
-  const list = q
-    ? licenses.filter(
-        (l) =>
-          l.key.toLowerCase().includes(q) ||
-          (l.hwid || "").toLowerCase().includes(q) ||
-          (l.note || "").toLowerCase().includes(q) ||
-          (l.createdBy || "").toLowerCase().includes(q)
-      )
-    : licenses;
+  const list = licenses.filter((l) => {
+    const expired = l.expiresAt !== "permanente" && Date.parse(l.expiresAt) <= Date.now();
+    if (activeFilter === "free" && (l.banned || expired || l.hwid)) return false;
+    if (activeFilter === "used" && (l.banned || expired || !l.hwid)) return false;
+    if (activeFilter === "expired" && !expired) return false;
+    if (activeFilter === "banned" && !l.banned) return false;
+    if (!q) return true;
+    return (
+      l.key.toLowerCase().includes(q) ||
+      (l.hwid || "").toLowerCase().includes(q) ||
+      (l.note || "").toLowerCase().includes(q) ||
+      (l.createdBy || "").toLowerCase().includes(q)
+    );
+  });
 
   const usedCount = licenses.filter((l) => l.hwid || l.usedAt).length;
   document.getElementById("kpiActive").textContent = String(state.activeUsers || 0);
-  document.getElementById("activeUsersBadge").textContent = `${state.activeUsers || 0} usuario(s) en línea`;
+  document.getElementById("activeUsersBadge").textContent = `${state.activeUsers || 0} en línea`;
   document.getElementById("kpiTotal").textContent = String(licenses.length);
   document.getElementById("kpiUsed").textContent = String(usedCount);
   document.getElementById("kpiFree").textContent = String(licenses.length - usedCount);
   document.getElementById("navLicCount").textContent = String(licenses.length);
   document.getElementById("navResCount").textContent = String(resellers.length);
 
-  document.getElementById("licFilterInfo").textContent = q
-    ? `Mostrando ${list.length} de ${licenses.length} licencia(s) para "${q}"`
+  document.getElementById("licFilterInfo").textContent = q || activeFilter !== "all"
+    ? `Mostrando ${list.length} de ${licenses.length} licencia(s)`
     : `Total: ${licenses.length} licencia(s)`;
 
   const licBody = document.getElementById("licBody");
@@ -169,8 +206,12 @@ function renderAll() {
     const tr = document.createElement("tr");
     const td = document.createElement("td");
     td.colSpan = 7;
-    td.style.color = "var(--muted)";
-    td.textContent = q ? "No se encontró ninguna licencia con esa búsqueda." : "No hay licencias creadas todavía.";
+    td.style.color = "var(--text-muted)";
+    td.style.textAlign = "center";
+    td.style.padding = "28px 14px";
+    td.textContent = q || activeFilter !== "all"
+      ? "No hay licencias que coincidan con el filtro actual."
+      : "No hay licencias creadas todavía.";
     tr.appendChild(td);
     licBody.appendChild(tr);
   } else {
@@ -191,14 +232,13 @@ function renderAll() {
 
       const tdDev = document.createElement("td");
       if (l.hwid) {
-        tdDev.textContent = `${l.iosModel || "iOS"} ${l.iosVersion || ""} `;
+        tdDev.textContent = `${l.iosModel || "iOS"} ${l.iosVersion || ""}`.trim();
         const sub = document.createElement("div");
-        sub.className = "mono";
-        sub.style.fontSize = "11px";
-        sub.style.color = "var(--muted)";
+        sub.className = "muted-sub mono";
         sub.textContent = `${l.hwid.slice(0, 14)}...`;
         tdDev.appendChild(sub);
       } else {
+        tdDev.style.color = "var(--text-muted)";
         tdDev.textContent = "Sin vincular";
       }
       tr.appendChild(tdDev);
@@ -210,10 +250,10 @@ function renderAll() {
       const row = document.createElement("div");
       row.className = "row";
       row.style.gap = "6px";
-      row.appendChild(makeBtn("Copiar", "btn-ghost", () => copyKey(l.key, "licActionMsg")));
-      row.appendChild(makeBtn("Reset", "btn-warn", () => resetLic(l.key)));
-      row.appendChild(makeBtn(l.banned ? "Desbanear" : "Ban", "btn-ghost", () => banLic(l.key)));
-      row.appendChild(makeBtn("Eliminar", "btn-danger", () => delLic(l.key)));
+      row.appendChild(makeBtn("Copiar", "btn-secondary btn-sm", () => copyKey(l.key, "licActionMsg")));
+      row.appendChild(makeBtn("Reset", "btn-warn btn-sm", () => resetLic(l.key)));
+      row.appendChild(makeBtn(l.banned ? "Desbanear" : "Ban", "btn-secondary btn-sm", () => banLic(l.key)));
+      row.appendChild(makeBtn("Eliminar", "btn-danger btn-sm", () => delLic(l.key)));
       tdAct.appendChild(row);
       tr.appendChild(tdAct);
 
@@ -223,52 +263,76 @@ function renderAll() {
 
   const resBody = document.getElementById("resBody");
   resBody.replaceChildren();
-  for (const r of resellers) {
+  if (!resellers.length) {
     const tr = document.createElement("tr");
-    tr.appendChild(makeCell(r.username, "mono"));
-
-    const tdSt = document.createElement("td");
-    const pill = document.createElement("span");
-    pill.className = "pill " + (r.active ? "pill-ok" : "pill-bad");
-    pill.textContent = r.active ? "Activo" : "Pausado";
-    tdSt.appendChild(pill);
-    tr.appendChild(tdSt);
-
-    tr.appendChild(makeCell(String(r.licenseCount || 0)));
-    tr.appendChild(makeCell(r.note || "-"));
-    tr.appendChild(makeCell(fmtDate(r.createdAt)));
-
-    const tdAct = document.createElement("td");
-    const row = document.createElement("div");
-    row.className = "row";
-    row.style.gap = "6px";
-    row.appendChild(makeBtn(r.active ? "Pausar" : "Activar", "btn-warn", () => toggleReseller(r.username)));
-    row.appendChild(makeBtn("Eliminar", "btn-danger", () => deleteReseller(r.username)));
-    tdAct.appendChild(row);
-    tr.appendChild(tdAct);
-
+    const td = document.createElement("td");
+    td.colSpan = 6;
+    td.style.color = "var(--text-muted)";
+    td.style.textAlign = "center";
+    td.style.padding = "24px 14px";
+    td.textContent = "No hay sub-resellers registrados.";
+    tr.appendChild(td);
     resBody.appendChild(tr);
+  } else {
+    for (const r of resellers) {
+      const tr = document.createElement("tr");
+      tr.appendChild(makeCell(r.username, "mono"));
+
+      const tdSt = document.createElement("td");
+      const pill = document.createElement("span");
+      pill.className = "pill " + (r.active ? "pill-ok" : "pill-bad");
+      pill.textContent = r.active ? "Activo" : "Pausado";
+      tdSt.appendChild(pill);
+      tr.appendChild(tdSt);
+
+      tr.appendChild(makeCell(String(r.licenseCount || 0)));
+      tr.appendChild(makeCell(r.note || "-"));
+      tr.appendChild(makeCell(fmtDate(r.createdAt)));
+
+      const tdAct = document.createElement("td");
+      const row = document.createElement("div");
+      row.className = "row";
+      row.style.gap = "6px";
+      row.appendChild(makeBtn(r.active ? "Pausar" : "Activar", "btn-warn btn-sm", () => toggleReseller(r.username)));
+      row.appendChild(makeBtn("Eliminar", "btn-danger btn-sm", () => deleteReseller(r.username)));
+      tdAct.appendChild(row);
+      tr.appendChild(tdAct);
+
+      resBody.appendChild(tr);
+    }
   }
 
   const logBody = document.getElementById("logBody");
   logBody.replaceChildren();
-  for (const x of state.logs || []) {
+  if (!(state.logs || []).length) {
     const tr = document.createElement("tr");
-    tr.appendChild(makeCell(new Date(x.at).toLocaleTimeString("es-MX")));
-    tr.appendChild(makeCell(x.event));
-
-    const tdSt = document.createElement("td");
-    const sp = document.createElement("span");
-    const ok = x.status === "VALIDA" || x.status === "OK" || x.status === "ACTIVO";
-    sp.className = "pill " + (ok ? "pill-ok" : x.status === "RESET" ? "pill-warn" : "pill-bad");
-    sp.textContent = x.status;
-    tdSt.appendChild(sp);
-    tr.appendChild(tdSt);
-
-    tr.appendChild(makeCell(x.key || "-", "mono"));
-    tr.appendChild(makeCell(`${x.iosModel || "-"} ${x.iosVersion || ""}`));
-    tr.appendChild(makeCell(x.ip || "-", "mono"));
+    const td = document.createElement("td");
+    td.colSpan = 6;
+    td.style.color = "var(--text-muted)";
+    td.style.textAlign = "center";
+    td.style.padding = "24px 14px";
+    td.textContent = "Sin registros recientes.";
+    tr.appendChild(td);
     logBody.appendChild(tr);
+  } else {
+    for (const x of state.logs || []) {
+      const tr = document.createElement("tr");
+      tr.appendChild(makeCell(new Date(x.at).toLocaleTimeString("es-MX"), "mono"));
+      tr.appendChild(makeCell(x.event));
+
+      const tdSt = document.createElement("td");
+      const sp = document.createElement("span");
+      const ok = x.status === "VALIDA" || x.status === "OK" || x.status === "ACTIVO";
+      sp.className = "pill " + (ok ? "pill-ok" : x.status === "RESET" ? "pill-warn" : "pill-bad");
+      sp.textContent = x.status;
+      tdSt.appendChild(sp);
+      tr.appendChild(tdSt);
+
+      tr.appendChild(makeCell(x.key || "-", "mono"));
+      tr.appendChild(makeCell(`${x.iosModel || "-"} ${x.iosVersion || ""}`.trim()));
+      tr.appendChild(makeCell(x.ip || "-", "mono"));
+      logBody.appendChild(tr);
+    }
   }
 
   renderRecentCreated();
@@ -289,7 +353,8 @@ async function createLicenses() {
   if (!r.ok) return setMsg(r.error || "Error al crear", "actionMsg");
   document.getElementById("customKeyInput").value = "";
   lastCreated = r.created || [];
-  setMsg(`Creada(s) sin duplicados: ${lastCreated.map((c) => c.key).join(", ")}`, "actionMsg");
+  updatePreview();
+  setMsg(`Generada(s) sin duplicados: ${lastCreated.length} licencia(s).`, "actionMsg");
   await refresh();
 }
 
@@ -332,7 +397,7 @@ async function deleteAllLicenses() {
   const r = await api("/api/admin/licenses/delete-all", {});
   if (!r.ok) return setMsg(r.error || "No se pudo borrar todo", "licActionMsg");
   lastCreated = [];
-  setMsg(`Se borraron TODAS las licencias (${r.removed}) y sesiones activas.`, "licActionMsg");
+  setMsg(`Se borraron TODAS las licencias (${r.removed}) y registros.`, "licActionMsg");
   await refresh();
 }
 
@@ -380,16 +445,35 @@ document.getElementById("btnClearSearch").addEventListener("click", () => {
   document.getElementById("searchInput").value = "";
   renderAll();
 });
+document.getElementById("btnCopyAllCreated").addEventListener("click", () => {
+  const txt = lastCreated.map((c) => c.key).join("\n");
+  navigator.clipboard?.writeText(txt);
+  setMsg(`Copiadas ${lastCreated.length} clave(s).`, "actionMsg");
+});
 
+for (const id of ["prefixInput", "countInput", "daysInput", "customKeyInput"]) {
+  document.getElementById(id).addEventListener("input", updatePreview);
+}
 for (const btn of document.querySelectorAll(".nav-btn")) {
   btn.addEventListener("click", () => switchTab(btn.dataset.tab));
 }
 for (const chip of document.querySelectorAll("[data-days]")) {
   chip.addEventListener("click", () => {
     document.getElementById("daysInput").value = chip.dataset.days;
+    updatePreview();
+  });
+}
+for (const fbtn of document.querySelectorAll("[data-filter]")) {
+  fbtn.addEventListener("click", () => {
+    activeFilter = fbtn.dataset.filter;
+    for (const x of document.querySelectorAll("[data-filter]")) {
+      x.classList.toggle("active", x.dataset.filter === activeFilter);
+    }
+    renderAll();
   });
 }
 
+updatePreview();
 refresh();
 setInterval(() => {
   if (!document.getElementById("appView").classList.contains("hidden")) refresh();
