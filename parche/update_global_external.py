@@ -135,8 +135,8 @@ def build_ipa(src_ipa: str, dst_ipa: str, logo_path: str = None, bg_path: str = 
         if bg_path and os.path.isfile(bg_path):
             ext = os.path.splitext(bg_path)[1].lower() or ".gif"
             shutil.copy2(bg_path, os.path.join(app_dir, "GlobalBg" + ext))
-            if ext != ".gif":
-                shutil.copy2(bg_path, os.path.join(app_dir, "SicksBills.jpg"))
+            # Reemplaza también SicksBills.jpg para que LealAIM use el fondo nuevo
+            shutil.copy2(bg_path, os.path.join(app_dir, "SicksBills.jpg"))
 
         os.makedirs(os.path.dirname(os.path.abspath(dst_ipa)), exist_ok=True)
         if os.path.exists(dst_ipa):

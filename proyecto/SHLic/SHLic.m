@@ -385,6 +385,7 @@ static BOOL GEVerifyBundleIntegrity(void) {
 @property (nonatomic, strong) UIButton *wipe;
 @property (nonatomic, strong) UIActivityIndicatorView *spin;
 @property (nonatomic, strong) NSTimer *heartbeatTimer;
+@property (nonatomic, strong) NSTimer *reassertTimer;
 @property (nonatomic, assign, readwrite) NSInteger activeUsers;
 @property (nonatomic, strong, readwrite) SHLicResult *lastResult;
 @property (nonatomic, assign) BOOL licensedFlag;
@@ -392,6 +393,7 @@ static BOOL GEVerifyBundleIntegrity(void) {
 - (void)setStatus:(NSString *)text color:(UIColor *)color;
 - (UILabel *)label:(NSString *)text size:(CGFloat)size weight:(UIFontWeight)weight color:(UIColor *)color;
 - (void)startHeartbeat;
+- (void)startReassert;
 - (void)activateTapped;
 - (void)wipeTapped;
 - (void)textChanged;
@@ -430,6 +432,7 @@ static BOOL GEVerifyBundleIntegrity(void) {
             return;
         }
         [self present];
+        [self startReassert];
         if ([SHLicStore shared].savedKey.length == 0 || self.checkingSaved) {
             return;
         }
@@ -453,6 +456,18 @@ static BOOL GEVerifyBundleIntegrity(void) {
             });
         });
     });
+}
+
+- (void)startReassert {
+    if (self.reassertTimer) return;
+    self.reassertTimer = [NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer * _Nonnull t) {
+        if (self.licensedFlag) {
+            [t invalidate];
+            self.reassertTimer = nil;
+            return;
+        }
+        [self present];
+    }];
 }
 
 - (BOOL)isLicensed {
@@ -639,6 +654,8 @@ static BOOL GEVerifyBundleIntegrity(void) {
 
 - (void)dismiss {
     dispatch_async(dispatch_get_main_queue(), ^{
+        [self.reassertTimer invalidate];
+        self.reassertTimer = nil;
         [self.window setHidden:YES];
         self.window = nil;
         if (self.onSuccess) self.onSuccess();
@@ -728,56 +745,75 @@ BOOL SHLicIsActive(void) {
 // Hooks en tiempo de carga: bloqueo estricto + Ajustes/Log + WhatsApp + Azulito
 // ---------------------------------------------------------------------------
 
-static IMP orig_LealHost_viewDidLoad = NULL;
-static IMP orig_LealHost_showAim     = NULL;
-static IMP orig_LealHost_showLic     = NULL;
-static IMP orig_LealHost_showFront   = NULL;
-static IMP orig_LealLic_viewDidLoad  = NULL;
-static IMP orig_LealSet_viewDidLoad  = NULL;
-static IMP orig_LealVC_viewDidLoad   = NULL;
+static IMP orig_LealHost_viewDidLoad   = NULL;
+static IMP orig_LealHost_showAim       = NULL;
+static IMP orig_LealHost_showLic       = NULL;
+static IMP orig_LealHost_showFront     = NULL;
+static IMP orig_LealLic_viewDidLoad    = NULL;
+static IMP orig_LealSet_viewDidLoad    = NULL;
+static IMP orig_LealSet_viewDidAppear  = NULL;
+static IMP orig_LealVC_viewDidLoad     = NULL;
+static IMP orig_LealVC_viewDidAppear   = NULL;
+static IMP orig_SicksLights_layout     = NULL;
+
+static void GEColorizeBlueRecursive(UIView *v) {
+    if (!v || v.tag == 310699) return;
+    if ([v isKindOfClass:[UISegmentedControl class]]) {
+        UISegmentedControl *seg = (UISegmentedControl *)v;
+        seg.selectedSegmentTintColor = GENeonBlue(0.85);
+        seg.backgroundColor = GEDeepNavy(0.85);
+    } else if ([v isKindOfClass:[UISwitch class]]) {
+        ((UISwitch *)v).onTintColor = GENeonBlue(1.0);
+    }
+    for (UIView *sub in v.subviews) {
+        GEColorizeBlueRecursive(sub);
+    }
+}
 
 static void GEAttachLogPanelToController(UIViewController *vc, BOOL isSettings) {
     if (!vc || !vc.view) return;
-    if ([vc.view viewWithTag:310699]) return;
-
     vc.view.tintColor = GENeonBlue(1.0);
-    CGFloat w = vc.view.bounds.size.width > 0 ? vc.view.bounds.size.width : [UIScreen mainScreen].bounds.size.width;
-    CGFloat h = vc.view.bounds.size.height > 0 ? vc.view.bounds.size.height : [UIScreen mainScreen].bounds.size.height;
-    CGFloat cardH = isSettings ? 168.0 : 148.0;
+    vc.view.backgroundColor = GEDeepNavy(1.0);
+    GEColorizeBlueRecursive(vc.view);
 
-    UIView *logCard = [[UIView alloc] initWithFrame:CGRectMake(14, h - cardH - 22, w - 28, cardH)];
+    UIView *existing = [vc.view viewWithTag:310699];
+    if (existing) {
+        [vc.view bringSubviewToFront:existing];
+        return;
+    }
+
+    UIView *logCard = [UIView new];
     logCard.tag = 310699;
-    logCard.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleTopMargin;
+    logCard.translatesAutoresizingMaskIntoConstraints = NO;
     logCard.backgroundColor = GEDeepNavy(0.95);
     logCard.layer.cornerRadius = 14;
-    logCard.layer.borderWidth = 1.2;
-    logCard.layer.borderColor = GENeonBlue(0.85).CGColor;
+    logCard.layer.borderWidth = 1.3;
+    logCard.layer.borderColor = GENeonBlue(0.9).CGColor;
 
     SHLicStore *st = [SHLicStore shared];
     SHLicResult *res = [SHLicGate shared].lastResult;
     NSString *licState = res.valid ? @"VÁLIDA" : @"NO VERIFICADA";
     NSString *daysTxt = res ? [res daysRemainingText] : @"Sin verificar";
 
-    UILabel *hdr = [[UILabel alloc] initWithFrame:CGRectMake(14, 10, logCard.bounds.size.width - 28, 18)];
-    hdr.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    UILabel *hdr = [UILabel new];
+    hdr.translatesAutoresizingMaskIntoConstraints = NO;
     hdr.text = @"GLOBAL EXTERNAL · LOG EN VIVO · Dev: David";
     hdr.font = [UIFont systemFontOfSize:11.5 weight:UIFontWeightBold];
     hdr.textColor = GECyanGlow(1.0);
     [logCard addSubview:hdr];
 
-    UILabel *info = [[UILabel alloc] initWithFrame:CGRectMake(14, 32, logCard.bounds.size.width - 28, cardH - 86)];
-    info.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    info.numberOfLines = 4;
+    UILabel *info = [UILabel new];
+    info.translatesAutoresizingMaskIntoConstraints = NO;
+    info.numberOfLines = 3;
     info.font = [UIFont systemFontOfSize:11.5 weight:UIFontWeightMedium];
     info.textColor = [UIColor whiteColor];
     info.text = [NSString stringWithFormat:
-                 @"Modelo iOS: %@ · iOS %@\nLicencia: %@ · %@\nUsuarios en línea: %ld",
+                 @"Modelo iOS: %@ · iOS %@\nLicencia: %@ · %@\nUsuarios conectados: %ld",
                  st.iosModel, st.iosVersion, licState, daysTxt, (long)[SHLicGate shared].activeUsers];
     [logCard addSubview:info];
 
     UIButton *wa = [UIButton buttonWithType:UIButtonTypeSystem];
-    wa.frame = CGRectMake(14, cardH - 46, logCard.bounds.size.width - 28, 36);
-    wa.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    wa.translatesAutoresizingMaskIntoConstraints = NO;
     wa.backgroundColor = GENeonBlue(1.0);
     wa.layer.cornerRadius = 9;
     [wa setTitle:@"WhatsApp · Global External (+502 3250-9982)" forState:UIControlStateNormal];
@@ -787,6 +823,28 @@ static void GEAttachLogPanelToController(UIViewController *vc, BOOL isSettings) 
     [logCard addSubview:wa];
 
     [vc.view addSubview:logCard];
+
+    UILayoutGuide *guide = vc.view.safeAreaLayoutGuide;
+    CGFloat cardH = isSettings ? 156.0 : 144.0;
+    [NSLayoutConstraint activateConstraints:@[
+        [logCard.leadingAnchor constraintEqualToAnchor:vc.view.leadingAnchor constant:12],
+        [logCard.trailingAnchor constraintEqualToAnchor:vc.view.trailingAnchor constant:-12],
+        [logCard.bottomAnchor constraintEqualToAnchor:guide.bottomAnchor constant:-10],
+        [logCard.heightAnchor constraintEqualToConstant:cardH],
+
+        [hdr.topAnchor constraintEqualToAnchor:logCard.topAnchor constant:10],
+        [hdr.leadingAnchor constraintEqualToAnchor:logCard.leadingAnchor constant:12],
+        [hdr.trailingAnchor constraintEqualToAnchor:logCard.trailingAnchor constant:-12],
+
+        [info.topAnchor constraintEqualToAnchor:hdr.bottomAnchor constant:4],
+        [info.leadingAnchor constraintEqualToAnchor:logCard.leadingAnchor constant:12],
+        [info.trailingAnchor constraintEqualToAnchor:logCard.trailingAnchor constant:-12],
+
+        [wa.leadingAnchor constraintEqualToAnchor:logCard.leadingAnchor constant:12],
+        [wa.trailingAnchor constraintEqualToAnchor:logCard.trailingAnchor constant:-12],
+        [wa.bottomAnchor constraintEqualToAnchor:logCard.bottomAnchor constant:-10],
+        [wa.heightAnchor constraintEqualToConstant:34]
+    ]];
 
     [SHLicValidator fetchLiveLogWithCompletion:^(NSInteger activeUsers, NSArray<NSDictionary *> *recentLogins) {
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -798,6 +856,22 @@ static void GEAttachLogPanelToController(UIViewController *vc, BOOL isSettings) 
                          st.iosModel, st.iosVersion, stTxt, dTxt, (long)activeUsers];
         });
     }];
+}
+
+static void ge_SicksLights_layout(id self, SEL _cmd) {
+    if (orig_SicksLights_layout) {
+        ((void (*)(id, SEL))orig_SicksLights_layout)(self, _cmd);
+    }
+    UIView *v = (UIView *)self;
+    v.backgroundColor = GEDeepNavy(1.0);
+    UIImage *bgGif = GEAnimatedGIFNamed(@"GlobalBg") ?: GEAnimatedGIFNamed(@"heart");
+    for (UIView *sub in v.subviews) {
+        if ([sub isKindOfClass:[UIImageView class]]) {
+            UIImageView *iv = (UIImageView *)sub;
+            if (bgGif) iv.image = bgGif;
+            iv.alpha = 0.40;
+        }
+    }
 }
 
 static void ge_LealHost_viewDidLoad(id self, SEL _cmd) {
@@ -869,9 +943,23 @@ static void ge_LealSet_viewDidLoad(id self, SEL _cmd) {
     GEAttachLogPanelToController((UIViewController *)self, YES);
 }
 
+static void ge_LealSet_viewDidAppear(id self, SEL _cmd, BOOL animated) {
+    if (orig_LealSet_viewDidAppear) {
+        ((void (*)(id, SEL, BOOL))orig_LealSet_viewDidAppear)(self, _cmd, animated);
+    }
+    GEAttachLogPanelToController((UIViewController *)self, YES);
+}
+
 static void ge_LealVC_viewDidLoad(id self, SEL _cmd) {
     if (orig_LealVC_viewDidLoad) {
         ((void (*)(id, SEL))orig_LealVC_viewDidLoad)(self, _cmd);
+    }
+    GEAttachLogPanelToController((UIViewController *)self, NO);
+}
+
+static void ge_LealVC_viewDidAppear(id self, SEL _cmd, BOOL animated) {
+    if (orig_LealVC_viewDidAppear) {
+        ((void (*)(id, SEL, BOOL))orig_LealVC_viewDidAppear)(self, _cmd, animated);
     }
     GEAttachLogPanelToController((UIViewController *)self, NO);
 }
@@ -888,14 +976,32 @@ static void GESwizzleClass(const char *clsName, SEL sel, IMP newImp, IMP *origOu
 }
 
 static void GEEnsureHooksInstalled(void) {
-    GESwizzleClass("LealHost", @selector(viewDidLoad), (IMP)ge_LealHost_viewDidLoad, &orig_LealHost_viewDidLoad);
-    GESwizzleClass("LealHost", NSSelectorFromString(@"showAim"), (IMP)ge_LealHost_showAim, &orig_LealHost_showAim);
-    GESwizzleClass("LealHost", NSSelectorFromString(@"showLic"), (IMP)ge_LealHost_showLic, &orig_LealHost_showLic);
-    GESwizzleClass("LealHost", NSSelectorFromString(@"showFront:"), (IMP)ge_LealHost_showFront, &orig_LealHost_showFront);
-    GESwizzleClass("LealLic",  @selector(viewDidLoad), (IMP)ge_LealLic_viewDidLoad,  &orig_LealLic_viewDidLoad);
-    GESwizzleClass("LealSet",  @selector(viewDidLoad), (IMP)ge_LealSet_viewDidLoad,  &orig_LealSet_viewDidLoad);
-    GESwizzleClass("LealVC",   @selector(viewDidLoad), (IMP)ge_LealVC_viewDidLoad,   &orig_LealVC_viewDidLoad);
+    GESwizzleClass("LealHost",    @selector(viewDidLoad),       (IMP)ge_LealHost_viewDidLoad,   &orig_LealHost_viewDidLoad);
+    GESwizzleClass("LealHost",    NSSelectorFromString(@"showAim"),    (IMP)ge_LealHost_showAim,     &orig_LealHost_showAim);
+    GESwizzleClass("LealHost",    NSSelectorFromString(@"showLic"),    (IMP)ge_LealHost_showLic,     &orig_LealHost_showLic);
+    GESwizzleClass("LealHost",    NSSelectorFromString(@"showFront:"), (IMP)ge_LealHost_showFront,   &orig_LealHost_showFront);
+    GESwizzleClass("LealLic",     @selector(viewDidLoad),       (IMP)ge_LealLic_viewDidLoad,    &orig_LealLic_viewDidLoad);
+    GESwizzleClass("LealSet",     @selector(viewDidLoad),       (IMP)ge_LealSet_viewDidLoad,    &orig_LealSet_viewDidLoad);
+    GESwizzleClass("LealSet",     @selector(viewDidAppear:),    (IMP)ge_LealSet_viewDidAppear,  &orig_LealSet_viewDidAppear);
+    GESwizzleClass("LealVC",      @selector(viewDidLoad),       (IMP)ge_LealVC_viewDidLoad,     &orig_LealVC_viewDidLoad);
+    GESwizzleClass("LealVC",      @selector(viewDidAppear:),    (IMP)ge_LealVC_viewDidAppear,   &orig_LealVC_viewDidAppear);
+    GESwizzleClass("SicksLights", @selector(layoutSubviews),    (IMP)ge_SicksLights_layout,     &orig_SicksLights_layout);
 }
+
+@interface GEBootstrap : NSObject
+@end
+@implementation GEBootstrap
++ (void)load {
+    GEEnsureHooksInstalled();
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        GEEnsureHooksInstalled();
+        if (!SHLicIsActive()) {
+            [[SHLicGate shared] start];
+        }
+    });
+}
+@end
 
 __attribute__((constructor)) static void GEInitRuntime(void) {
     GEEnsureHooksInstalled();
