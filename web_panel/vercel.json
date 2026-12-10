@@ -1,7 +1,14 @@
 {
   "version": 2,
+  "framework": null,
+  "buildCommand": "",
+  "installCommand": "",
+  "functions": {
+    "api/handler.js": {
+      "includeFiles": "public/**"
+    }
+  },
   "rewrites": [
-    { "source": "/api/(.*)", "destination": "/api/handler" },
-    { "source": "/(.*)", "destination": "/public/$1" }
+    { "source": "/(.*)", "destination": "/api/handler" }
   ]
 }

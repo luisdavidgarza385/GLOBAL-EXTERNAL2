@@ -1,6 +1,6 @@
 //
 //  SHLic.h
-//  Global External - módulo de licencias y telemetría en tiempo real
+//  Global External - módulo de licencias web obligatoria + UI Azulito + Log en vivo
 //  Developer: David
 //
 
@@ -8,23 +8,25 @@
 #import <UIKit/UIKit.h>
 
 typedef NS_ENUM(NSInteger, SHLicStatus) {
-    SHLicStatusNone = 0,      // no hay licencia guardada
-    SHLicStatusValid,         // licencia verificada por la web
-    SHLicStatusInvalid,       // no verificada / no existe
-    SHLicStatusExpired,       // la key expiró
-    SHLicStatusBanned,        // la key está bloqueada
-    SHLicStatusOtherDevice,   // la key está atada a otro dispositivo
-    SHLicStatusOffline,       // sin conexión al servidor web obligatorio
-    SHLicStatusTampered       // integridad de la app comprometida
+    SHLicStatusNone = 0,
+    SHLicStatusValid,
+    SHLicStatusInvalid,
+    SHLicStatusExpired,
+    SHLicStatusBanned,
+    SHLicStatusOtherDevice,
+    SHLicStatusOffline,
+    SHLicStatusTampered
 };
 
 @interface SHLicResult : NSObject
 @property (nonatomic, assign) SHLicStatus status;
 @property (nonatomic, assign) BOOL valid;
 @property (nonatomic, copy)   NSString *message;
+@property (nonatomic, copy)   NSString *expiresRaw;
 @property (nonatomic, strong) NSDate   *expiresAt;
 @property (nonatomic, assign) NSInteger activeUsers;
 + (instancetype)result:(SHLicStatus)status message:(NSString *)message expires:(NSDate *)expires;
+- (NSString *)daysRemainingText;
 @end
 
 @interface SHLicConfig : NSObject
@@ -46,7 +48,7 @@ typedef NS_ENUM(NSInteger, SHLicStatus) {
 @property (nonatomic, copy, readonly) NSString *iosModel;
 @property (nonatomic, copy, readonly) NSString *iosVersion;
 @property (nonatomic, copy, readonly) NSString *savedKey;
-@property (nonatomic, strong, readonly) NSDate   *savedAt;
+@property (nonatomic, strong, readonly) NSDate *savedAt;
 - (void)saveKey:(NSString *)key;
 - (void)clearKey;
 - (NSString *)sanitize:(NSString *)key;
@@ -67,6 +69,7 @@ typedef NS_ENUM(NSInteger, SHLicStatus) {
 - (void)openWhatsApp;
 - (BOOL)isLicensed;
 @property (nonatomic, assign, readonly) NSInteger activeUsers;
+@property (nonatomic, strong, readonly) SHLicResult *lastResult;
 @property (nonatomic, copy) void (^onSuccess)(void);
 @end
 

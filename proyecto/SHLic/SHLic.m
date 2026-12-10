@@ -1,6 +1,6 @@
 //
 //  SHLic.m
-//  Global External - módulo de licencias web obligatoria + UI Azulito + Seguridad
+//  Global External - módulo de licencias web obligatoria + UI Azulito + Log en vivo
 //  Developer: David
 //
 
@@ -9,15 +9,13 @@
 #import <mach-o/dyld.h>
 #import <dlfcn.h>
 #import <objc/runtime.h>
-#import <objc/message.h>
 #import <QuartzCore/QuartzCore.h>
 #import <ImageIO/ImageIO.h>
 
 static NSString *const kGELicUDKey   = @"GE.license.key";
 static NSString *const kGELicUDDate  = @"GE.license.date";
 
-// TODO: Reemplazar con la URL pública donde alojes web_panel (ej. https://tu-panel.up.railway.app)
-static NSString *const kGEServerBase = @"http://127.0.0.1:3000";
+static NSString *const kGEServerBase = @"https://global-external-panel.vercel.app";
 static NSString *const kGEWhatsApp   = @"https://wa.me/+50232509982";
 
 static UIImage *GEAnimatedGIFNamed(NSString *name) {
@@ -70,6 +68,18 @@ static UIColor *GEDeepNavy(CGFloat alpha) {
     r.expiresAt = expires;
     return r;
 }
+
+- (NSString *)daysRemainingText {
+    if (!self.valid) return @"Licencia inválida";
+    if (self.expiresRaw && [[self.expiresRaw lowercaseString] isEqualToString:@"permanente"]) {
+        return @"Permanente";
+    }
+    if (!self.expiresAt) return @"Permanente";
+    NSTimeInterval diff = [self.expiresAt timeIntervalSinceNow];
+    if (diff <= 0) return @"Expirada (0 días)";
+    NSInteger days = (NSInteger)ceil(diff / 86400.0);
+    return [NSString stringWithFormat:@"%ld día(s) restante(s)", (long)days];
+}
 @end
 
 @interface SHLicConfig ()
@@ -98,7 +108,7 @@ static UIColor *GEDeepNavy(CGFloat alpha) {
         s.statsURL         = [kGEServerBase stringByAppendingString:@"/api/stats"];
         s.whatsapp         = kGEWhatsApp;
         s.discord          = @"";
-        s.strictRemoteOnly = YES; // Sin bypass local: licencia web obligatoria
+        s.strictRemoteOnly = YES;
     });
     return s;
 }
@@ -181,7 +191,6 @@ static BOOL GEVerifyBundleIntegrity(void) {
     if (disp.length > 0 && ![disp isEqualToString:@"Global External"]) {
         return NO;
     }
-    // Verifica que no haya dylibs sospechosos inyectados fuera del bundle
     uint32_t count = _dyld_image_count();
     for (uint32_t i = 0; i < count; i++) {
         const char *name = _dyld_get_image_name(i);
@@ -294,12 +303,13 @@ static BOOL GEVerifyBundleIntegrity(void) {
     BOOL ok = [json[@"ok"] boolValue] && [json[@"valid"] boolValue];
     NSString *msg = json[@"mensaje"] ?: json[@"message"] ?: @"";
     NSString *estado = [(json[@"estado"] ?: @"") lowercaseString];
+    NSString *expRaw = [json[@"expira"] isKindOfClass:[NSString class]] ? json[@"expira"] : @"";
 
     if ([estado isEqualToString:@"banned"]) {
         return [SHLicResult result:SHLicStatusBanned message:(msg.length ? msg : @"Licencia bloqueada.") expires:nil];
     }
     if ([estado isEqualToString:@"expired"]) {
-        return [SHLicResult result:SHLicStatusExpired message:(msg.length ? msg : @"Licencia expirada.") expires:[self parseDate:json[@"expira"]]];
+        return [SHLicResult result:SHLicStatusExpired message:(msg.length ? msg : @"Licencia expirada.") expires:[self parseDate:expRaw]];
     }
     if ([estado isEqualToString:@"other_device"]) {
         return [SHLicResult result:SHLicStatusOtherDevice message:(msg.length ? msg : @"Licencia vinculada a otro dispositivo.") expires:nil];
@@ -307,7 +317,8 @@ static BOOL GEVerifyBundleIntegrity(void) {
     if (ok) {
         SHLicResult *res = [SHLicResult result:SHLicStatusValid
                                        message:(msg.length ? msg : @"Acceso autorizado · Global External")
-                                       expires:[self parseDate:json[@"expira"]]];
+                                       expires:[self parseDate:expRaw]];
+        res.expiresRaw = expRaw;
         res.activeUsers = [json[@"activeUsers"] integerValue];
         return res;
     }
@@ -363,7 +374,7 @@ static BOOL GEVerifyBundleIntegrity(void) {
 @end
 
 // ---------------------------------------------------------------------------
-// Puerta de Login (Global External · Azulito · Apple Neón + Fondo Corazón)
+// Puerta de Login (UIWindowScene + Azulito + Apple Neón + GIF Corazón)
 // ---------------------------------------------------------------------------
 
 @interface SHLicGate () <UITextFieldDelegate>
@@ -375,13 +386,16 @@ static BOOL GEVerifyBundleIntegrity(void) {
 @property (nonatomic, strong) UIActivityIndicatorView *spin;
 @property (nonatomic, strong) NSTimer *heartbeatTimer;
 @property (nonatomic, assign, readwrite) NSInteger activeUsers;
+@property (nonatomic, strong, readwrite) SHLicResult *lastResult;
 @property (nonatomic, assign) BOOL licensedFlag;
+@property (nonatomic, assign) BOOL checkingSaved;
 - (void)setStatus:(NSString *)text color:(UIColor *)color;
 - (UILabel *)label:(NSString *)text size:(CGFloat)size weight:(UIFontWeight)weight color:(UIColor *)color;
 - (void)startHeartbeat;
 - (void)activateTapped;
 - (void)wipeTapped;
 - (void)textChanged;
+- (UIWindowScene *)activeWindowScene;
 @end
 
 @implementation SHLicGate
@@ -393,18 +407,39 @@ static BOOL GEVerifyBundleIntegrity(void) {
     return s;
 }
 
-// Fix del bug: la ventana de bloqueo se monta de inmediato antes de mostrar
-// cualquier otra vista; sólo se oculta cuando el servidor confirma acceso.
+- (UIWindowScene *)activeWindowScene {
+    if (@available(iOS 13.0, *)) {
+        UIWindowScene *fallback = nil;
+        for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
+            if (![scene isKindOfClass:[UIWindowScene class]]) continue;
+            UIWindowScene *ws = (UIWindowScene *)scene;
+            if (ws.activationState == UISceneActivationStateForegroundActive) {
+                return ws;
+            }
+            if (!fallback) fallback = ws;
+        }
+        return fallback;
+    }
+    return nil;
+}
+
 - (void)start {
     dispatch_async(dispatch_get_main_queue(), ^{
-        [self present];
-        if ([SHLicStore shared].savedKey.length == 0) {
+        if (self.licensedFlag) {
+            if (self.onSuccess) self.onSuccess();
             return;
         }
+        [self present];
+        if ([SHLicStore shared].savedKey.length == 0 || self.checkingSaved) {
+            return;
+        }
+        self.checkingSaved = YES;
         [self setStatus:@"Verificando licencia con el servidor..." color:GECyanGlow(0.85)];
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
             SHLicResult *r = [SHLicValidator validateSavedKey];
             dispatch_async(dispatch_get_main_queue(), ^{
+                self.checkingSaved = NO;
+                self.lastResult = r;
                 if (r.valid) {
                     self.licensedFlag = YES;
                     self.activeUsers = r.activeUsers;
@@ -439,37 +474,48 @@ static BOOL GEVerifyBundleIntegrity(void) {
 }
 
 - (void)present {
+    if (self.licensedFlag) return;
+    UIWindowScene *scene = [self activeWindowScene];
+    if (!scene) {
+        // Si la escena aún no está conectada, reintenta en 0.15s
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.15 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            if (!self.licensedFlag) [self present];
+        });
+        return;
+    }
+
     if (self.window) {
+        if (!self.window.windowScene) self.window.windowScene = scene;
+        [self.window setHidden:NO];
         [self.window makeKeyAndVisible];
         return;
     }
 
     UIViewController *vc = [UIViewController new];
     vc.view.backgroundColor = GEDeepNavy(1.0);
-    CGFloat w = [UIScreen mainScreen].bounds.size.width;
-    CGFloat h = [UIScreen mainScreen].bounds.size.height;
+    CGFloat w = scene.coordinateSpace.bounds.size.width;
+    CGFloat h = scene.coordinateSpace.bounds.size.height;
 
-    // Fondo con corazoncito animado (GlobalBg.gif o fallback estático) + overlay azulito
     UIImage *bgGif = GEAnimatedGIFNamed(@"GlobalBg") ?: GEAnimatedGIFNamed(@"heart");
     UIImage *bgImg = bgGif ?: [self bundleImageNamed:@[@"GlobalBg", @"HeartBg", @"CorazonBg", @"SicksBills"]];
     if (bgImg) {
         UIImageView *bgView = [[UIImageView alloc] initWithFrame:CGRectMake(0, 0, w, h)];
         bgView.image = bgImg;
         bgView.contentMode = UIViewContentModeScaleAspectFill;
-        bgView.alpha = 0.42;
+        bgView.alpha = 0.44;
         [vc.view addSubview:bgView];
     }
 
     CAGradientLayer *grad = [CAGradientLayer layer];
     grad.frame = CGRectMake(0, 0, w, h);
     grad.colors = @[
-        (__bridge id)[UIColor colorWithRed:0.01 green:0.06 blue:0.15 alpha:0.86].CGColor,
-        (__bridge id)[UIColor colorWithRed:0.00 green:0.18 blue:0.35 alpha:0.78].CGColor,
-        (__bridge id)[UIColor colorWithRed:0.01 green:0.04 blue:0.10 alpha:0.95].CGColor
+        (__bridge id)[UIColor colorWithRed:0.01 green:0.06 blue:0.15 alpha:0.84].CGColor,
+        (__bridge id)[UIColor colorWithRed:0.00 green:0.18 blue:0.35 alpha:0.76].CGColor,
+        (__bridge id)[UIColor colorWithRed:0.01 green:0.04 blue:0.10 alpha:0.94].CGColor
     ];
     [vc.view.layer addSublayer:grad];
 
-    // Logotipo Apple Neón
     UIImage *logoImg = [self bundleImageNamed:@[@"GlobalLogo", @"AppleNeonLogo", @"StarHacksLogo", @"Icon"]];
     UIImageView *logoView = [[UIImageView alloc] initWithFrame:CGRectMake((w - 92) / 2.0, 82, 92, 92)];
     logoView.contentMode = UIViewContentModeScaleAspectFit;
@@ -561,7 +607,8 @@ static BOOL GEVerifyBundleIntegrity(void) {
     _spin.center = CGPointMake(w / 2.0, 576);
     [vc.view addSubview:_spin];
 
-    _window = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
+    _window = [[UIWindow alloc] initWithWindowScene:scene];
+    _window.frame = scene.coordinateSpace.bounds;
     _window.windowLevel = UIWindowLevelAlert + 500;
     _window.rootViewController = vc;
     [_window makeKeyAndVisible];
@@ -624,14 +671,16 @@ static BOOL GEVerifyBundleIntegrity(void) {
             [self.spin stopAnimating];
             self.activate.enabled = YES;
             self.activate.alpha = 1.0;
+            self.lastResult = r;
 
             if (r.valid) {
                 self.licensedFlag = YES;
                 self.activeUsers = r.activeUsers;
                 [[SHLicStore shared] saveKey:key];
-                [self setStatus:r.message color:[UIColor systemGreenColor]];
+                NSString *msg = [NSString stringWithFormat:@"%@\nVigencia: %@", r.message, [r daysRemainingText]];
+                [self setStatus:msg color:[UIColor systemGreenColor]];
                 [self startHeartbeat];
-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)),
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.65 * NSEC_PER_SEC)),
                                dispatch_get_main_queue(), ^{
                     [self dismiss];
                 });
@@ -639,7 +688,7 @@ static BOOL GEVerifyBundleIntegrity(void) {
             }
 
             self.licensedFlag = NO;
-            [self setStatus:(r.message.length ? r.message : @"No verificar: licencia inválida.")
+            [self setStatus:(r.message.length ? r.message : @"No verificar: licencia no válida.")
                       color:[UIColor systemRedColor]];
         });
     });
@@ -648,6 +697,7 @@ static BOOL GEVerifyBundleIntegrity(void) {
 - (void)wipeTapped {
     [[SHLicStore shared] clearKey];
     self.licensedFlag = NO;
+    self.lastResult = nil;
     self.field.text = @"";
     [self setStatus:@"Licencia borrada. Ingresa una clave válida del panel web."
               color:GECyanGlow(0.85)];
@@ -675,12 +725,80 @@ BOOL SHLicIsActive(void) {
 }
 
 // ---------------------------------------------------------------------------
-// Auto-arranque + Hooks runtime (fix bug segunda interfaz + Log + Azulito)
+// Hooks en tiempo de carga: bloqueo estricto + Ajustes/Log + WhatsApp + Azulito
 // ---------------------------------------------------------------------------
 
 static IMP orig_LealHost_viewDidLoad = NULL;
 static IMP orig_LealHost_showAim     = NULL;
+static IMP orig_LealHost_showLic     = NULL;
+static IMP orig_LealHost_showFront   = NULL;
+static IMP orig_LealLic_viewDidLoad  = NULL;
+static IMP orig_LealSet_viewDidLoad  = NULL;
 static IMP orig_LealVC_viewDidLoad   = NULL;
+
+static void GEAttachLogPanelToController(UIViewController *vc, BOOL isSettings) {
+    if (!vc || !vc.view) return;
+    if ([vc.view viewWithTag:310699]) return;
+
+    vc.view.tintColor = GENeonBlue(1.0);
+    CGFloat w = vc.view.bounds.size.width > 0 ? vc.view.bounds.size.width : [UIScreen mainScreen].bounds.size.width;
+    CGFloat h = vc.view.bounds.size.height > 0 ? vc.view.bounds.size.height : [UIScreen mainScreen].bounds.size.height;
+    CGFloat cardH = isSettings ? 168.0 : 148.0;
+
+    UIView *logCard = [[UIView alloc] initWithFrame:CGRectMake(14, h - cardH - 22, w - 28, cardH)];
+    logCard.tag = 310699;
+    logCard.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleTopMargin;
+    logCard.backgroundColor = GEDeepNavy(0.95);
+    logCard.layer.cornerRadius = 14;
+    logCard.layer.borderWidth = 1.2;
+    logCard.layer.borderColor = GENeonBlue(0.85).CGColor;
+
+    SHLicStore *st = [SHLicStore shared];
+    SHLicResult *res = [SHLicGate shared].lastResult;
+    NSString *licState = res.valid ? @"VÁLIDA" : @"NO VERIFICADA";
+    NSString *daysTxt = res ? [res daysRemainingText] : @"Sin verificar";
+
+    UILabel *hdr = [[UILabel alloc] initWithFrame:CGRectMake(14, 10, logCard.bounds.size.width - 28, 18)];
+    hdr.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    hdr.text = @"GLOBAL EXTERNAL · LOG EN VIVO · Dev: David";
+    hdr.font = [UIFont systemFontOfSize:11.5 weight:UIFontWeightBold];
+    hdr.textColor = GECyanGlow(1.0);
+    [logCard addSubview:hdr];
+
+    UILabel *info = [[UILabel alloc] initWithFrame:CGRectMake(14, 32, logCard.bounds.size.width - 28, cardH - 86)];
+    info.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    info.numberOfLines = 4;
+    info.font = [UIFont systemFontOfSize:11.5 weight:UIFontWeightMedium];
+    info.textColor = [UIColor whiteColor];
+    info.text = [NSString stringWithFormat:
+                 @"Modelo iOS: %@ · iOS %@\nLicencia: %@ · %@\nUsuarios en línea: %ld",
+                 st.iosModel, st.iosVersion, licState, daysTxt, (long)[SHLicGate shared].activeUsers];
+    [logCard addSubview:info];
+
+    UIButton *wa = [UIButton buttonWithType:UIButtonTypeSystem];
+    wa.frame = CGRectMake(14, cardH - 46, logCard.bounds.size.width - 28, 36);
+    wa.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    wa.backgroundColor = GENeonBlue(1.0);
+    wa.layer.cornerRadius = 9;
+    [wa setTitle:@"WhatsApp · Global External (+502 3250-9982)" forState:UIControlStateNormal];
+    [wa setTitleColor:GEDeepNavy(1.0) forState:UIControlStateNormal];
+    wa.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightBold];
+    [wa addTarget:[SHLicGate shared] action:@selector(openWhatsApp) forControlEvents:UIControlEventTouchUpInside];
+    [logCard addSubview:wa];
+
+    [vc.view addSubview:logCard];
+
+    [SHLicValidator fetchLiveLogWithCompletion:^(NSInteger activeUsers, NSArray<NSDictionary *> *recentLogins) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            SHLicResult *latest = [SHLicGate shared].lastResult;
+            NSString *stTxt = latest.valid ? @"VÁLIDA" : @"NO VERIFICADA";
+            NSString *dTxt = latest ? [latest daysRemainingText] : @"Sin verificar";
+            info.text = [NSString stringWithFormat:
+                         @"Modelo iOS: %@ · iOS %@\nLicencia: %@ · %@\nUsuarios conectados en línea: %ld",
+                         st.iosModel, st.iosVersion, stTxt, dTxt, (long)activeUsers];
+        });
+    }];
+}
 
 static void ge_LealHost_viewDidLoad(id self, SEL _cmd) {
     if (orig_LealHost_viewDidLoad) {
@@ -706,6 +824,8 @@ static void ge_LealHost_viewDidLoad(id self, SEL _cmd) {
 
 static void ge_LealHost_showAim(id self, SEL _cmd) {
     if (!SHLicIsActive()) {
+        UIViewController *vc = (UIViewController *)self;
+        vc.view.hidden = YES;
         [[SHLicGate shared] present];
         return;
     }
@@ -714,81 +834,101 @@ static void ge_LealHost_showAim(id self, SEL _cmd) {
     }
 }
 
+static void ge_LealHost_showLic(id self, SEL _cmd) {
+    // Reemplaza la pantalla de licencia vieja de LealAIM por SHLicGate
+    UIViewController *vc = (UIViewController *)self;
+    if (!SHLicIsActive()) vc.view.hidden = YES;
+    [[SHLicGate shared] start];
+}
+
+static void ge_LealHost_showFront(id self, SEL _cmd, id front) {
+    if (!SHLicIsActive()) {
+        UIViewController *vc = (UIViewController *)self;
+        vc.view.hidden = YES;
+        [[SHLicGate shared] present];
+        return;
+    }
+    if (orig_LealHost_showFront) {
+        ((void (*)(id, SEL, id))orig_LealHost_showFront)(self, _cmd, front);
+    }
+}
+
+static void ge_LealLic_viewDidLoad(id self, SEL _cmd) {
+    if (orig_LealLic_viewDidLoad) {
+        ((void (*)(id, SEL))orig_LealLic_viewDidLoad)(self, _cmd);
+    }
+    UIViewController *vc = (UIViewController *)self;
+    vc.view.hidden = YES;
+    [[SHLicGate shared] start];
+}
+
+static void ge_LealSet_viewDidLoad(id self, SEL _cmd) {
+    if (orig_LealSet_viewDidLoad) {
+        ((void (*)(id, SEL))orig_LealSet_viewDidLoad)(self, _cmd);
+    }
+    GEAttachLogPanelToController((UIViewController *)self, YES);
+}
+
 static void ge_LealVC_viewDidLoad(id self, SEL _cmd) {
     if (orig_LealVC_viewDidLoad) {
         ((void (*)(id, SEL))orig_LealVC_viewDidLoad)(self, _cmd);
     }
-    UIViewController *vc = (UIViewController *)self;
-    vc.view.tintColor = GENeonBlue(1.0);
-
-    CGFloat w = vc.view.bounds.size.width;
-    CGFloat h = vc.view.bounds.size.height;
-    UIView *logCard = [[UIView alloc] initWithFrame:CGRectMake(16, h - 154, w - 32, 130)];
-    logCard.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleTopMargin;
-    logCard.backgroundColor = GEDeepNavy(0.95);
-    logCard.layer.cornerRadius = 14;
-    logCard.layer.borderWidth = 1.2;
-    logCard.layer.borderColor = GENeonBlue(0.8).CGColor;
-
-    SHLicStore *st = [SHLicStore shared];
-    UILabel *hdr = [[UILabel alloc] initWithFrame:CGRectMake(14, 10, logCard.bounds.size.width - 28, 20)];
-    hdr.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    hdr.text = @"GLOBAL EXTERNAL · LOG EN VIVO (Dev: David)";
-    hdr.font = [UIFont systemFontOfSize:12 weight:UIFontWeightBold];
-    hdr.textColor = GECyanGlow(1.0);
-    [logCard addSubview:hdr];
-
-    UILabel *info = [[UILabel alloc] initWithFrame:CGRectMake(14, 34, logCard.bounds.size.width - 28, 38)];
-    info.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    info.numberOfLines = 2;
-    info.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
-    info.textColor = [UIColor whiteColor];
-    info.text = [NSString stringWithFormat:@"Modelo: %@ · iOS %@\nUsuarios conectados: cargando...",
-                 st.iosModel, st.iosVersion];
-    [logCard addSubview:info];
-
-    UIButton *wa = [UIButton buttonWithType:UIButtonTypeSystem];
-    wa.frame = CGRectMake(14, 82, logCard.bounds.size.width - 28, 36);
-    wa.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    wa.backgroundColor = GENeonBlue(1.0);
-    wa.layer.cornerRadius = 9;
-    [wa setTitle:@"WhatsApp · Global External (+502 3250-9982)" forState:UIControlStateNormal];
-    [wa setTitleColor:GEDeepNavy(1.0) forState:UIControlStateNormal];
-    wa.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightBold];
-    [wa addTarget:[SHLicGate shared] action:@selector(openWhatsApp) forControlEvents:UIControlEventTouchUpInside];
-    [logCard addSubview:wa];
-
-    [vc.view addSubview:logCard];
-
-    [SHLicValidator fetchLiveLogWithCompletion:^(NSInteger activeUsers, NSArray<NSDictionary *> *recentLogins) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            info.text = [NSString stringWithFormat:@"Modelo: %@ · iOS %@\nUsuarios conectados en línea: %ld",
-                         st.iosModel, st.iosVersion, (long)activeUsers];
-        });
-    }];
+    GEAttachLogPanelToController((UIViewController *)self, NO);
 }
 
 static void GESwizzleClass(const char *clsName, SEL sel, IMP newImp, IMP *origOut) {
+    if (*origOut != NULL) return;
     Class cls = objc_getClass(clsName);
     if (!cls) return;
     Method m = class_getInstanceMethod(cls, sel);
     if (!m) return;
+    IMP cur = method_getImplementation(m);
+    if (cur == newImp) return;
     *origOut = method_setImplementation(m, newImp);
 }
 
+static void GEEnsureHooksInstalled(void) {
+    GESwizzleClass("LealHost", @selector(viewDidLoad), (IMP)ge_LealHost_viewDidLoad, &orig_LealHost_viewDidLoad);
+    GESwizzleClass("LealHost", NSSelectorFromString(@"showAim"), (IMP)ge_LealHost_showAim, &orig_LealHost_showAim);
+    GESwizzleClass("LealHost", NSSelectorFromString(@"showLic"), (IMP)ge_LealHost_showLic, &orig_LealHost_showLic);
+    GESwizzleClass("LealHost", NSSelectorFromString(@"showFront:"), (IMP)ge_LealHost_showFront, &orig_LealHost_showFront);
+    GESwizzleClass("LealLic",  @selector(viewDidLoad), (IMP)ge_LealLic_viewDidLoad,  &orig_LealLic_viewDidLoad);
+    GESwizzleClass("LealSet",  @selector(viewDidLoad), (IMP)ge_LealSet_viewDidLoad,  &orig_LealSet_viewDidLoad);
+    GESwizzleClass("LealVC",   @selector(viewDidLoad), (IMP)ge_LealVC_viewDidLoad,   &orig_LealVC_viewDidLoad);
+}
+
 __attribute__((constructor)) static void GEInitRuntime(void) {
+    GEEnsureHooksInstalled();
+
+    [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidFinishLaunchingNotification
+                                                      object:nil
+                                                       queue:[NSOperationQueue mainQueue]
+                                                  usingBlock:^(NSNotification * _Nonnull note) {
+        GEEnsureHooksInstalled();
+        if (!SHLicIsActive()) {
+            [[SHLicGate shared] start];
+        }
+    }];
+
+    if (@available(iOS 13.0, *)) {
+        [[NSNotificationCenter defaultCenter] addObserverForName:UISceneDidActivateNotification
+                                                          object:nil
+                                                           queue:[NSOperationQueue mainQueue]
+                                                      usingBlock:^(NSNotification * _Nonnull note) {
+            GEEnsureHooksInstalled();
+            if (!SHLicIsActive()) {
+                [[SHLicGate shared] start];
+            }
+        }];
+    }
+
     [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidBecomeActiveNotification
                                                       object:nil
                                                        queue:[NSOperationQueue mainQueue]
                                                   usingBlock:^(NSNotification * _Nonnull note) {
-        static dispatch_once_t once;
-        dispatch_once(&once, ^{
-            GESwizzleClass("LealHost", @selector(viewDidLoad), (IMP)ge_LealHost_viewDidLoad, &orig_LealHost_viewDidLoad);
-            GESwizzleClass("LealHost", NSSelectorFromString(@"showAim"), (IMP)ge_LealHost_showAim, &orig_LealHost_showAim);
-            GESwizzleClass("LealVC",   @selector(viewDidLoad), (IMP)ge_LealVC_viewDidLoad,   &orig_LealVC_viewDidLoad);
-            if (!SHLicIsActive()) {
-                [[SHLicGate shared] start];
-            }
-        });
+        GEEnsureHooksInstalled();
+        if (!SHLicIsActive()) {
+            [[SHLicGate shared] start];
+        }
     }];
 }

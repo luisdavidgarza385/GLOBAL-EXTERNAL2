@@ -1,5 +1,9 @@
-# Datos locales y temporales
+# Datos locales, secretos y temporales
 web_panel/data/
+web_panel/.vercel/
+web_panel/.env*
+.vercel/
+.env*
 _unpack/
 *.tmp
 .DS_Store
