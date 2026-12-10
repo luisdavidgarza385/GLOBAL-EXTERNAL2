@@ -1,4 +1,12 @@
-let state = { licenses: [], logs: [], activeUsers: 0 };
+let state = {
+  user: { role: "admin", username: "David" },
+  licenses: [],
+  resellers: [],
+  logs: [],
+  activeUsers: 0,
+};
+let activeTab = "create";
+let lastCreated = [];
 
 async function api(url, body) {
   const opts = {
@@ -16,9 +24,22 @@ async function api(url, body) {
   return { status: res.status, ...json };
 }
 
+function switchTab(tab) {
+  activeTab = tab;
+  const tabs = ["create", "licenses", "resellers", "logs"];
+  for (const t of tabs) {
+    const sec = document.getElementById(`tab-${t}`);
+    if (sec) sec.classList.toggle("hidden", t !== tab);
+  }
+  for (const btn of document.querySelectorAll(".nav-btn")) {
+    btn.classList.toggle("active", btn.dataset.tab === tab);
+  }
+}
+
 async function adminLogin() {
+  const username = document.getElementById("adminUser").value.trim();
   const password = document.getElementById("adminPass").value;
-  const r = await api("/api/admin/login", { password });
+  const r = await api("/api/admin/login", { username, password });
   if (!r.ok) {
     document.getElementById("loginErr").textContent = r.error || "Error";
     return;
@@ -27,6 +48,8 @@ async function adminLogin() {
   document.getElementById("loginErr").textContent = "";
   document.getElementById("loginView").classList.add("hidden");
   document.getElementById("appView").classList.remove("hidden");
+  lastCreated = [];
+  switchTab("create");
   await refresh();
 }
 
@@ -42,7 +65,21 @@ async function refresh() {
   document.getElementById("loginView").classList.add("hidden");
   document.getElementById("appView").classList.remove("hidden");
   state = r;
-  renderTables();
+  applyRoleUI();
+  renderAll();
+}
+
+function applyRoleUI() {
+  const isAdmin = !state.user || state.user.role === "admin";
+  const subEl = document.getElementById("roleSubtitle");
+  if (isAdmin) {
+    subEl.textContent = "Gestión de Licencias & Sub-Resellers · Admin: David";
+  } else {
+    subEl.textContent = `Panel Sub-Reseller · Sesión: ${state.user.username}`;
+  }
+  document.getElementById("navResellersBtn").classList.toggle("hidden", !isAdmin);
+  document.getElementById("btnDeleteAll").classList.toggle("hidden", !isAdmin);
+  if (!isAdmin && activeTab === "resellers") switchTab("create");
 }
 
 function fmtDate(d) {
@@ -52,6 +89,7 @@ function fmtDate(d) {
 
 function makeBtn(label, cls, onClick) {
   const b = document.createElement("button");
+  b.type = "button";
   b.className = cls;
   b.textContent = label;
   b.addEventListener("click", onClick);
@@ -65,67 +103,151 @@ function makeCell(text, cls) {
   return td;
 }
 
-function renderTables() {
-  const q = (document.getElementById("searchInput").value || "").toLowerCase();
-  const list = state.licenses.filter(
-    (l) =>
-      l.key.toLowerCase().includes(q) ||
-      (l.hwid || "").toLowerCase().includes(q) ||
-      (l.note || "").toLowerCase().includes(q)
-  );
+function setMsg(txt, targetId = "actionMsg") {
+  const el = document.getElementById(targetId);
+  if (el) el.textContent = txt || "";
+}
 
-  const usedCount = state.licenses.filter((l) => l.hwid || l.usedAt).length;
-  document.getElementById("kpiActive").textContent = String(state.activeUsers);
-  document.getElementById("activeUsersBadge").textContent = `${state.activeUsers} usuario(s) en línea`;
-  document.getElementById("kpiTotal").textContent = String(state.licenses.length);
+function copyKey(k, targetId = "licActionMsg") {
+  navigator.clipboard?.writeText(k);
+  setMsg(`Copiada: ${k}`, targetId);
+}
+
+function renderRecentCreated() {
+  const wrap = document.getElementById("recentCreatedWrap");
+  const body = document.getElementById("recentCreatedBody");
+  if (!lastCreated.length) {
+    wrap.classList.add("hidden");
+    body.replaceChildren();
+    return;
+  }
+  wrap.classList.remove("hidden");
+  body.replaceChildren();
+  for (const c of lastCreated) {
+    const tr = document.createElement("tr");
+    tr.appendChild(makeCell(c.key, "mono"));
+    tr.appendChild(makeCell(fmtDate(c.expiresAt)));
+    tr.appendChild(makeCell(c.note || "-"));
+    const td = document.createElement("td");
+    td.appendChild(makeBtn("Copiar", "btn-ghost", () => copyKey(c.key, "actionMsg")));
+    tr.appendChild(td);
+    body.appendChild(tr);
+  }
+}
+
+function renderAll() {
+  const licenses = state.licenses || [];
+  const resellers = state.resellers || [];
+  const q = (document.getElementById("searchInput").value || "").trim().toLowerCase();
+
+  const list = q
+    ? licenses.filter(
+        (l) =>
+          l.key.toLowerCase().includes(q) ||
+          (l.hwid || "").toLowerCase().includes(q) ||
+          (l.note || "").toLowerCase().includes(q) ||
+          (l.createdBy || "").toLowerCase().includes(q)
+      )
+    : licenses;
+
+  const usedCount = licenses.filter((l) => l.hwid || l.usedAt).length;
+  document.getElementById("kpiActive").textContent = String(state.activeUsers || 0);
+  document.getElementById("activeUsersBadge").textContent = `${state.activeUsers || 0} usuario(s) en línea`;
+  document.getElementById("kpiTotal").textContent = String(licenses.length);
   document.getElementById("kpiUsed").textContent = String(usedCount);
-  document.getElementById("kpiFree").textContent = String(state.licenses.length - usedCount);
+  document.getElementById("kpiFree").textContent = String(licenses.length - usedCount);
+  document.getElementById("navLicCount").textContent = String(licenses.length);
+  document.getElementById("navResCount").textContent = String(resellers.length);
+
+  document.getElementById("licFilterInfo").textContent = q
+    ? `Mostrando ${list.length} de ${licenses.length} licencia(s) para "${q}"`
+    : `Total: ${licenses.length} licencia(s)`;
 
   const licBody = document.getElementById("licBody");
   licBody.replaceChildren();
-  for (const l of list) {
-    const expired = l.expiresAt !== "permanente" && Date.parse(l.expiresAt) <= Date.now();
+  if (!list.length) {
     const tr = document.createElement("tr");
+    const td = document.createElement("td");
+    td.colSpan = 7;
+    td.style.color = "var(--muted)";
+    td.textContent = q ? "No se encontró ninguna licencia con esa búsqueda." : "No hay licencias creadas todavía.";
+    tr.appendChild(td);
+    licBody.appendChild(tr);
+  } else {
+    for (const l of list) {
+      const expired = l.expiresAt !== "permanente" && Date.parse(l.expiresAt) <= Date.now();
+      const tr = document.createElement("tr");
 
-    tr.appendChild(makeCell(l.key, "mono"));
+      tr.appendChild(makeCell(l.key, "mono"));
 
-    const tdBadge = document.createElement("td");
-    const pill = document.createElement("span");
-    pill.className = "pill " + (l.banned ? "pill-bad" : expired ? "pill-warn" : l.hwid ? "pill-used" : "pill-ok");
-    pill.textContent = l.banned ? "Bloqueada" : expired ? "Expirada" : l.hwid ? "En uso" : "Libre";
-    tdBadge.appendChild(pill);
-    tr.appendChild(tdBadge);
+      const tdBadge = document.createElement("td");
+      const pill = document.createElement("span");
+      pill.className = "pill " + (l.banned ? "pill-bad" : expired ? "pill-warn" : l.hwid ? "pill-used" : "pill-ok");
+      pill.textContent = l.banned ? "Bloqueada" : expired ? "Expirada" : l.hwid ? "En uso" : "Libre";
+      tdBadge.appendChild(pill);
+      tr.appendChild(tdBadge);
 
-    tr.appendChild(makeCell(fmtDate(l.expiresAt)));
+      tr.appendChild(makeCell(fmtDate(l.expiresAt)));
 
-    const tdDev = document.createElement("td");
-    if (l.hwid) {
-      tdDev.textContent = `${l.iosModel || "iOS"} ${l.iosVersion || ""} `;
-      const sub = document.createElement("div");
-      sub.className = "mono";
-      sub.style.fontSize = "11px";
-      sub.style.color = "var(--muted)";
-      sub.textContent = `${l.hwid.slice(0, 14)}...`;
-      tdDev.appendChild(sub);
-    } else {
-      tdDev.textContent = "Sin vincular";
+      const tdDev = document.createElement("td");
+      if (l.hwid) {
+        tdDev.textContent = `${l.iosModel || "iOS"} ${l.iosVersion || ""} `;
+        const sub = document.createElement("div");
+        sub.className = "mono";
+        sub.style.fontSize = "11px";
+        sub.style.color = "var(--muted)";
+        sub.textContent = `${l.hwid.slice(0, 14)}...`;
+        tdDev.appendChild(sub);
+      } else {
+        tdDev.textContent = "Sin vincular";
+      }
+      tr.appendChild(tdDev);
+
+      tr.appendChild(makeCell(l.createdBy || "David"));
+      tr.appendChild(makeCell(l.note || "-"));
+
+      const tdAct = document.createElement("td");
+      const row = document.createElement("div");
+      row.className = "row";
+      row.style.gap = "6px";
+      row.appendChild(makeBtn("Copiar", "btn-ghost", () => copyKey(l.key, "licActionMsg")));
+      row.appendChild(makeBtn("Reset", "btn-warn", () => resetLic(l.key)));
+      row.appendChild(makeBtn(l.banned ? "Desbanear" : "Ban", "btn-ghost", () => banLic(l.key)));
+      row.appendChild(makeBtn("Eliminar", "btn-danger", () => delLic(l.key)));
+      tdAct.appendChild(row);
+      tr.appendChild(tdAct);
+
+      licBody.appendChild(tr);
     }
-    tr.appendChild(tdDev);
+  }
 
-    tr.appendChild(makeCell(l.note || "-"));
+  const resBody = document.getElementById("resBody");
+  resBody.replaceChildren();
+  for (const r of resellers) {
+    const tr = document.createElement("tr");
+    tr.appendChild(makeCell(r.username, "mono"));
+
+    const tdSt = document.createElement("td");
+    const pill = document.createElement("span");
+    pill.className = "pill " + (r.active ? "pill-ok" : "pill-bad");
+    pill.textContent = r.active ? "Activo" : "Pausado";
+    tdSt.appendChild(pill);
+    tr.appendChild(tdSt);
+
+    tr.appendChild(makeCell(String(r.licenseCount || 0)));
+    tr.appendChild(makeCell(r.note || "-"));
+    tr.appendChild(makeCell(fmtDate(r.createdAt)));
 
     const tdAct = document.createElement("td");
     const row = document.createElement("div");
     row.className = "row";
     row.style.gap = "6px";
-    row.appendChild(makeBtn("Copiar", "btn-ghost", () => copyKey(l.key)));
-    row.appendChild(makeBtn("Reset", "btn-warn", () => resetLic(l.key)));
-    row.appendChild(makeBtn(l.banned ? "Desbanear" : "Ban", "btn-ghost", () => banLic(l.key)));
-    row.appendChild(makeBtn("Eliminar", "btn-danger", () => delLic(l.key)));
+    row.appendChild(makeBtn(r.active ? "Pausar" : "Activar", "btn-warn", () => toggleReseller(r.username)));
+    row.appendChild(makeBtn("Eliminar", "btn-danger", () => deleteReseller(r.username)));
     tdAct.appendChild(row);
     tr.appendChild(tdAct);
 
-    licBody.appendChild(tr);
+    resBody.appendChild(tr);
   }
 
   const logBody = document.getElementById("logBody");
@@ -137,7 +259,7 @@ function renderTables() {
 
     const tdSt = document.createElement("td");
     const sp = document.createElement("span");
-    const ok = x.status === "VALIDA" || x.status === "OK";
+    const ok = x.status === "VALIDA" || x.status === "OK" || x.status === "ACTIVO";
     sp.className = "pill " + (ok ? "pill-ok" : x.status === "RESET" ? "pill-warn" : "pill-bad");
     sp.textContent = x.status;
     tdSt.appendChild(sp);
@@ -148,34 +270,33 @@ function renderTables() {
     tr.appendChild(makeCell(x.ip || "-", "mono"));
     logBody.appendChild(tr);
   }
-}
 
-function setMsg(txt) {
-  document.getElementById("actionMsg").textContent = txt;
-}
-function copyKey(k) {
-  navigator.clipboard?.writeText(k);
-  setMsg(`Copiada: ${k}`);
+  renderRecentCreated();
 }
 
 async function createLicenses() {
+  const daysVal = Number(document.getElementById("daysInput").value);
+  if (Number.isNaN(daysVal) || daysVal < 0) {
+    return setMsg("Ingresa un número válido de días (0 = Permanente).", "actionMsg");
+  }
   const r = await api("/api/admin/licenses/create", {
     prefix: document.getElementById("prefixInput").value,
     count: Number(document.getElementById("countInput").value),
-    days: Number(document.getElementById("daysInput").value),
+    days: daysVal,
     customKey: document.getElementById("customKeyInput").value,
     note: document.getElementById("noteInput").value,
   });
-  if (!r.ok) return setMsg(r.error || "Error al crear");
+  if (!r.ok) return setMsg(r.error || "Error al crear", "actionMsg");
   document.getElementById("customKeyInput").value = "";
-  setMsg(`Creada(s): ${r.created.map((c) => c.key).join(", ")}`);
+  lastCreated = r.created || [];
+  setMsg(`Creada(s) sin duplicados: ${lastCreated.map((c) => c.key).join(", ")}`, "actionMsg");
   await refresh();
 }
 
 async function resetLic(key) {
   const r = await api("/api/admin/licenses/reset", { key });
   if (r.ok) {
-    setMsg(`HWID reseteado para ${key}`);
+    setMsg(`HWID reseteado para ${key}`, "licActionMsg");
     await refresh();
   }
 }
@@ -183,7 +304,7 @@ async function resetLic(key) {
 async function banLic(key) {
   const r = await api("/api/admin/licenses/toggle-ban", { key });
   if (r.ok) {
-    setMsg(`Estado actualizado para ${key}`);
+    setMsg(`Estado actualizado para ${key}`, "licActionMsg");
     await refresh();
   }
 }
@@ -191,7 +312,7 @@ async function banLic(key) {
 async function delLic(key) {
   const r = await api("/api/admin/licenses/delete", { key });
   if (r.ok) {
-    setMsg(`Eliminada ${key}`);
+    setMsg(`Eliminada ${key}`, "licActionMsg");
     await refresh();
   }
 }
@@ -199,7 +320,48 @@ async function delLic(key) {
 async function purgeUsed() {
   const r = await api("/api/admin/licenses/purge-used", { includeExpired: true });
   if (r.ok) {
-    setMsg(`Se eliminaron ${r.removed} licencia(s) usadas/expiradas.`);
+    setMsg(`Se eliminaron ${r.removed} licencia(s) usadas/expiradas.`, "licActionMsg");
+    await refresh();
+  }
+}
+
+async function deleteAllLicenses() {
+  if (!confirm("¿Seguro que quieres BORRAR TODAS las licencias, sesiones activas y registros? Esta acción no se puede deshacer.")) {
+    return;
+  }
+  const r = await api("/api/admin/licenses/delete-all", {});
+  if (!r.ok) return setMsg(r.error || "No se pudo borrar todo", "licActionMsg");
+  lastCreated = [];
+  setMsg(`Se borraron TODAS las licencias (${r.removed}) y sesiones activas.`, "licActionMsg");
+  await refresh();
+}
+
+async function createReseller() {
+  const username = document.getElementById("resUserInput").value;
+  const password = document.getElementById("resPassInput").value;
+  const note = document.getElementById("resNoteInput").value;
+  const r = await api("/api/admin/resellers/create", { username, password, note });
+  if (!r.ok) return setMsg(r.error || "Error al crear sub-reseller", "resMsg");
+  document.getElementById("resUserInput").value = "";
+  document.getElementById("resPassInput").value = "";
+  document.getElementById("resNoteInput").value = "";
+  setMsg(`Sub-reseller "${r.reseller.username}" creado y activo.`, "resMsg");
+  await refresh();
+}
+
+async function toggleReseller(username) {
+  const r = await api("/api/admin/resellers/toggle", { username });
+  if (r.ok) {
+    setMsg(`Sub-reseller ${username}: ${r.active ? "Activo" : "Pausado"}`, "resMsg");
+    await refresh();
+  }
+}
+
+async function deleteReseller(username) {
+  if (!confirm(`¿Eliminar al sub-reseller "${username}"?`)) return;
+  const r = await api("/api/admin/resellers/delete", { username });
+  if (r.ok) {
+    setMsg(`Sub-reseller "${username}" eliminado.`, "resMsg");
     await refresh();
   }
 }
@@ -211,7 +373,22 @@ document.getElementById("adminPass").addEventListener("keydown", (e) => {
 document.getElementById("btnLogout").addEventListener("click", adminLogout);
 document.getElementById("btnCreate").addEventListener("click", createLicenses);
 document.getElementById("btnPurge").addEventListener("click", purgeUsed);
-document.getElementById("searchInput").addEventListener("input", renderTables);
+document.getElementById("btnDeleteAll").addEventListener("click", deleteAllLicenses);
+document.getElementById("btnCreateReseller").addEventListener("click", createReseller);
+document.getElementById("searchInput").addEventListener("input", renderAll);
+document.getElementById("btnClearSearch").addEventListener("click", () => {
+  document.getElementById("searchInput").value = "";
+  renderAll();
+});
+
+for (const btn of document.querySelectorAll(".nav-btn")) {
+  btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+}
+for (const chip of document.querySelectorAll("[data-days]")) {
+  chip.addEventListener("click", () => {
+    document.getElementById("daysInput").value = chip.dataset.days;
+  });
+}
 
 refresh();
 setInterval(() => {

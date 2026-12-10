@@ -7,7 +7,7 @@
   <style>
     :root {
       --bg: #050d1a;
-      --card: rgba(10, 24, 46, 0.88);
+      --card: rgba(10, 24, 46, 0.90);
       --border: rgba(0, 180, 255, 0.25);
       --blue: #00b4ff;
       --cyan: #38e8ff;
@@ -23,17 +23,17 @@
       min-height: 100vh;
       color: var(--text);
       background:
-        linear-gradient(180deg, rgba(5, 13, 26, 0.80), rgba(5, 13, 26, 0.92)),
+        linear-gradient(180deg, rgba(5, 13, 26, 0.80), rgba(5, 13, 26, 0.94)),
         url("/assets/GlobalBg.gif") center / cover fixed no-repeat,
         var(--bg);
     }
-    .wrap { max-width: 1180px; margin: 0 auto; padding: 24px 16px 48px; }
+    .wrap { max-width: 1280px; margin: 0 auto; padding: 20px 16px 48px; }
     header {
       display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
-      padding: 18px 22px; border-radius: 16px; background: var(--card); border: 1px solid var(--border);
+      padding: 16px 20px; border-radius: 16px; background: var(--card); border: 1px solid var(--border);
       box-shadow: 0 0 28px rgba(0, 180, 255, 0.12);
     }
-    .brand h1 { margin: 0; font-size: 22px; letter-spacing: 0.5px; color: var(--cyan); }
+    .brand h1 { margin: 0; font-size: 21px; letter-spacing: 0.5px; color: var(--cyan); }
     .brand p { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
     .badge-live {
       display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px;
@@ -41,23 +41,82 @@
       font-weight: 600; font-size: 13px; color: var(--cyan);
     }
     .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 10px var(--ok); }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin: 18px 0; }
-    .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 16px; }
-    .kpi .lbl { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.7px; }
-    .kpi .val { font-size: 28px; font-weight: 700; margin-top: 6px; color: var(--cyan); }
-    .panel { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 18px; margin-top: 16px; }
+    .layout {
+      display: grid;
+      grid-template-columns: 235px 1fr;
+      gap: 16px;
+      margin-top: 16px;
+      align-items: start;
+    }
+    @media (max-width: 860px) {
+      .layout { grid-template-columns: 1fr; }
+    }
+    .sidebar {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      position: sticky;
+      top: 16px;
+    }
+    .nav-btn {
+      width: 100%;
+      text-align: left;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 14px;
+      border-radius: 11px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid transparent;
+      color: var(--text);
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .nav-btn:hover { background: rgba(0, 180, 255, 0.12); border-color: rgba(0, 180, 255, 0.35); }
+    .nav-btn.active {
+      background: linear-gradient(135deg, rgba(0, 150, 255, 0.30), rgba(0, 212, 255, 0.18));
+      border-color: var(--cyan);
+      color: var(--cyan);
+    }
+    .nav-count {
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(0, 180, 255, 0.18);
+      color: var(--cyan);
+    }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; margin-bottom: 14px; }
+    .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px; }
+    .kpi .lbl { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.7px; }
+    .kpi .val { font-size: 26px; font-weight: 700; margin-top: 5px; color: var(--cyan); }
+    .panel { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 18px; margin-bottom: 16px; }
     .panel h2 { margin: 0 0 14px; font-size: 16px; color: var(--cyan); }
     .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
     input, select {
-      background: rgba(4, 12, 26, 0.9); color: var(--text); border: 1px solid var(--border);
+      background: rgba(4, 12, 26, 0.92); color: var(--text); border: 1px solid var(--border);
       border-radius: 10px; padding: 10px 12px; font-size: 14px; outline: none;
     }
     input:focus, select:focus { border-color: var(--cyan); }
     button { border: 0; border-radius: 10px; padding: 10px 15px; font-weight: 600; font-size: 13px; cursor: pointer; }
     .btn-primary { background: linear-gradient(135deg, #0096ff, #00d4ff); color: #02101f; }
     .btn-warn { background: rgba(255, 183, 3, 0.16); color: var(--warn); border: 1px solid rgba(255, 183, 3, 0.4); }
-    .btn-danger { background: rgba(255, 77, 109, 0.16); color: var(--danger); border: 1px solid rgba(255, 77, 109, 0.4); }
+    .btn-danger { background: rgba(255, 77, 109, 0.16); color: var(--danger); border: 1px solid rgba(255, 77, 109, 0.45); }
+    .btn-danger-solid { background: linear-gradient(135deg, #ff3358, #c9184a); color: #fff; }
     .btn-ghost { background: rgba(255, 255, 255, 0.06); color: var(--text); border: 1px solid var(--border); }
+    .btn-chip { padding: 6px 10px; font-size: 12px; border-radius: 8px; background: rgba(0, 180, 255, 0.12); color: var(--cyan); border: 1px solid rgba(0, 180, 255, 0.28); }
+    .search-box {
+      display: flex; align-items: center; gap: 8px; flex: 1; min-width: 260px; max-width: 460px;
+      background: rgba(4, 12, 26, 0.92); border: 1px solid var(--blue); border-radius: 12px; padding: 4px 10px;
+    }
+    .search-box input {
+      border: 0; background: transparent; padding: 7px 4px; width: 100%; font-size: 14px;
+    }
+    .search-icon { font-size: 16px; color: var(--cyan); user-select: none; }
     table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px; }
     th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid rgba(0, 180, 255, 0.12); vertical-align: middle; }
     th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; }
@@ -67,10 +126,11 @@
     .pill-used { background: rgba(0, 180, 255, 0.18); color: var(--cyan); }
     .pill-bad { background: rgba(255, 77, 109, 0.18); color: var(--danger); }
     .pill-warn { background: rgba(255, 183, 3, 0.18); color: var(--warn); }
-    .login-box { max-width: 380px; margin: 90px auto; background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 24px; text-align: center; }
+    .login-box { max-width: 390px; margin: 80px auto; background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 24px; text-align: center; }
     .hidden { display: none !important; }
     .scroll-x { overflow-x: auto; }
     .toast { margin-top: 10px; font-size: 13px; color: var(--cyan); min-height: 18px; }
+    .field-lbl { font-size: 11px; color: var(--muted); display: block; margin-bottom: 4px; }
   </style>
 </head>
 <body>
@@ -79,7 +139,8 @@
     <h2 style="margin-top:0;color:var(--cyan)">Global External</h2>
     <p style="color:var(--muted);font-size:13px">Panel de Licencias · Developer: David</p>
     <div class="row" style="flex-direction:column;align-items:stretch;margin-top:16px">
-      <input id="adminPass" type="password" placeholder="Contraseña de administrador" autocomplete="current-password" />
+      <input id="adminUser" type="text" placeholder="Usuario (vacío = Admin · o tu usuario sub-reseller)" autocomplete="username" />
+      <input id="adminPass" type="password" placeholder="Contraseña" autocomplete="current-password" />
       <button id="btnLogin" class="btn-primary">Entrar al panel</button>
       <a href="https://wa.me/+50232509982" target="_blank" rel="noopener" style="text-align:center;color:var(--cyan);font-size:13px;text-decoration:none;margin-top:4px">WhatsApp · Soporte</a>
     </div>
@@ -92,7 +153,7 @@
         <img src="/assets/GlobalLogo.png" alt="Logo" style="width:46px;height:46px;border-radius:12px;border:1px solid var(--blue);object-fit:cover" />
         <div class="brand">
           <h1>GLOBAL EXTERNAL</h1>
-          <p>Gestión de Licencias &amp; Log en Tiempo Real · Developer: <strong>David</strong></p>
+          <p id="roleSubtitle">Gestión de Licencias &amp; Log en Tiempo Real · Developer: <strong>David</strong></p>
         </div>
       </div>
       <div class="row">
@@ -102,73 +163,169 @@
       </div>
     </header>
 
-    <div class="grid">
-      <div class="kpi"><div class="lbl">Usuarios en línea</div><div class="val" id="kpiActive">0</div></div>
-      <div class="kpi"><div class="lbl">Licencias totales</div><div class="val" id="kpiTotal">0</div></div>
-      <div class="kpi"><div class="lbl">Usadas / Vinculadas</div><div class="val" id="kpiUsed">0</div></div>
-      <div class="kpi"><div class="lbl">Libres / Disponibles</div><div class="val" id="kpiFree">0</div></div>
-    </div>
+    <div class="layout">
+      <aside class="sidebar">
+        <button class="nav-btn active" data-tab="create">
+          <span>🔑 Crear Licencias</span>
+        </button>
+        <button class="nav-btn" data-tab="licenses">
+          <span>📋 Licencias</span>
+          <span class="nav-count" id="navLicCount">0</span>
+        </button>
+        <button id="navResellersBtn" class="nav-btn" data-tab="resellers">
+          <span>👥 Sub-Resellers</span>
+          <span class="nav-count" id="navResCount">0</span>
+        </button>
+        <button class="nav-btn" data-tab="logs">
+          <span>📡 Log en Vivo</span>
+        </button>
+      </aside>
 
-    <div class="panel">
-      <h2>Crear Licencias</h2>
-      <div class="row">
-        <input id="prefixInput" value="GLOBAL" placeholder="Prefijo" style="width:120px" />
-        <input id="countInput" type="number" min="1" max="100" value="1" style="width:90px" />
-        <select id="daysInput">
-          <option value="0">Permanente</option>
-          <option value="1">1 día</option>
-          <option value="7">7 días</option>
-          <option value="30" selected>30 días</option>
-          <option value="90">90 días</option>
-          <option value="365">1 año</option>
-        </select>
-        <input id="customKeyInput" placeholder="Clave personalizada (opcional)" style="min-width:210px" />
-        <input id="noteInput" placeholder="Nota / Cliente (opcional)" style="min-width:170px" />
-        <button id="btnCreate" class="btn-primary">+ Crear licencia(s)</button>
-        <button id="btnPurge" class="btn-danger">Borrar licencias usadas</button>
-      </div>
-      <div id="actionMsg" class="toast"></div>
-    </div>
+      <main>
+        <div class="grid">
+          <div class="kpi"><div class="lbl">Usuarios en línea</div><div class="val" id="kpiActive">0</div></div>
+          <div class="kpi"><div class="lbl">Licencias totales</div><div class="val" id="kpiTotal">0</div></div>
+          <div class="kpi"><div class="lbl">Usadas / Vinculadas</div><div class="val" id="kpiUsed">0</div></div>
+          <div class="kpi"><div class="lbl">Libres / Disponibles</div><div class="val" id="kpiFree">0</div></div>
+        </div>
 
-    <div class="panel">
-      <div class="row" style="justify-content:space-between">
-        <h2 style="margin:0">Licencias</h2>
-        <input id="searchInput" placeholder="Buscar clave, HWID o nota..." style="min-width:240px" />
-      </div>
-      <div class="scroll-x">
-        <table>
-          <thead>
-            <tr>
-              <th>Clave</th>
-              <th>Estado</th>
-              <th>Expira</th>
-              <th>Dispositivo / iOS</th>
-              <th>Nota</th>
-              <th>Acciones</th>
-            </tr>
-          </thead>
-          <tbody id="licBody"></tbody>
-        </table>
-      </div>
-    </div>
+        <section id="tab-create" class="panel">
+          <h2>Crear Licencias</h2>
+          <div class="row" style="align-items:flex-end">
+            <div>
+              <label class="field-lbl" for="prefixInput">Prefijo</label>
+              <input id="prefixInput" value="GLOBAL" placeholder="Prefijo" style="width:120px" />
+            </div>
+            <div>
+              <label class="field-lbl" for="countInput">Cantidad</label>
+              <input id="countInput" type="number" min="1" max="100" value="1" style="width:92px" />
+            </div>
+            <div>
+              <label class="field-lbl" for="daysInput">Días (0 = Permanente)</label>
+              <input id="daysInput" type="number" min="0" max="36500" value="30" placeholder="Días" style="width:130px" />
+            </div>
+            <div>
+              <label class="field-lbl" for="customKeyInput">Clave manual (opcional)</label>
+              <input id="customKeyInput" placeholder="Única, no repetida" style="min-width:190px" />
+            </div>
+            <div>
+              <label class="field-lbl" for="noteInput">Nota / Cliente</label>
+              <input id="noteInput" placeholder="Opcional" style="min-width:160px" />
+            </div>
+            <button id="btnCreate" class="btn-primary">+ Crear licencia(s)</button>
+          </div>
 
-    <div class="panel">
-      <h2>Log en Tiempo Real (Accesos e Intentos)</h2>
-      <div class="scroll-x">
-        <table>
-          <thead>
-            <tr>
-              <th>Hora</th>
-              <th>Evento</th>
-              <th>Resultado</th>
-              <th>Clave</th>
-              <th>Modelo iOS</th>
-              <th>IP</th>
-            </tr>
-          </thead>
-          <tbody id="logBody"></tbody>
-        </table>
-      </div>
+          <div class="row" style="margin-top:10px">
+            <span style="font-size:12px;color:var(--muted)">Días rápidos:</span>
+            <button type="button" class="btn-chip" data-days="0">Permanente</button>
+            <button type="button" class="btn-chip" data-days="1">1 día</button>
+            <button type="button" class="btn-chip" data-days="7">7 días</button>
+            <button type="button" class="btn-chip" data-days="15">15 días</button>
+            <button type="button" class="btn-chip" data-days="30">30 días</button>
+            <button type="button" class="btn-chip" data-days="90">90 días</button>
+            <button type="button" class="btn-chip" data-days="365">365 días</button>
+          </div>
+
+          <div id="actionMsg" class="toast"></div>
+
+          <div id="recentCreatedWrap" class="hidden" style="margin-top:14px">
+            <h3 style="margin:0 0 8px;font-size:14px;color:var(--cyan)">Recién creadas</h3>
+            <div class="scroll-x">
+              <table>
+                <thead>
+                  <tr><th>Clave</th><th>Expira</th><th>Nota</th><th>Acción</th></tr>
+                </thead>
+                <tbody id="recentCreatedBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section id="tab-licenses" class="panel hidden">
+          <div class="row" style="justify-content:space-between;margin-bottom:10px">
+            <h2 style="margin:0">Todas las Licencias</h2>
+            <div class="row">
+              <div class="search-box">
+                <span class="search-icon">🔍</span>
+                <input id="searchInput" placeholder="Pega o busca licencia, HWID, nota o creador..." />
+              </div>
+              <button id="btnClearSearch" class="btn-ghost" type="button">Limpiar</button>
+            </div>
+          </div>
+          <div class="row" style="justify-content:space-between;margin-bottom:8px">
+            <span id="licFilterInfo" style="font-size:12px;color:var(--muted)"></span>
+            <div class="row">
+              <button id="btnPurge" class="btn-warn" type="button">Borrar usadas / expiradas</button>
+              <button id="btnDeleteAll" class="btn-danger-solid" type="button">🗑️ Borrar TODAS las licencias</button>
+            </div>
+          </div>
+          <div id="licActionMsg" class="toast"></div>
+          <div class="scroll-x">
+            <table>
+              <thead>
+                <tr>
+                  <th>Clave</th>
+                  <th>Estado</th>
+                  <th>Expira</th>
+                  <th>Dispositivo / iOS</th>
+                  <th>Creada por</th>
+                  <th>Nota</th>
+                  <th>Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="licBody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="tab-resellers" class="panel hidden">
+          <h2>Sub-Resellers (Acceso para crear licencias)</h2>
+          <p style="margin:0 0 12px;font-size:13px;color:var(--muted)">
+            Crea un usuario y contraseña para que otra persona entre al panel, genere sus propias licencias únicas y administre solo las claves que cree.
+          </p>
+          <div class="row">
+            <input id="resUserInput" placeholder="Usuario (ej. juan23)" style="min-width:170px" />
+            <input id="resPassInput" type="password" placeholder="Contraseña (mín. 4 chars)" style="min-width:180px" />
+            <input id="resNoteInput" placeholder="Nota / Nombre (opcional)" style="min-width:170px" />
+            <button id="btnCreateReseller" class="btn-primary" type="button">+ Crear Sub-Reseller</button>
+          </div>
+          <div id="resMsg" class="toast"></div>
+          <div class="scroll-x">
+            <table>
+              <thead>
+                <tr>
+                  <th>Usuario</th>
+                  <th>Estado</th>
+                  <th>Licencias creadas</th>
+                  <th>Nota</th>
+                  <th>Fecha alta</th>
+                  <th>Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="resBody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="tab-logs" class="panel hidden">
+          <h2>Log en Tiempo Real (Accesos e Intentos)</h2>
+          <div class="scroll-x">
+            <table>
+              <thead>
+                <tr>
+                  <th>Hora</th>
+                  <th>Evento</th>
+                  <th>Resultado</th>
+                  <th>Clave / Usuario</th>
+                  <th>Modelo iOS</th>
+                  <th>IP</th>
+                </tr>
+              </thead>
+              <tbody id="logBody"></tbody>
+            </table>
+          </div>
+        </section>
+      </main>
     </div>
   </div>
 

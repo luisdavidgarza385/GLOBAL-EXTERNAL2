@@ -64,11 +64,12 @@ async function readDb() {
           licenses: parsed.licenses || {},
           sessions: parsed.sessions || {},
           logs: Array.isArray(parsed.logs) ? parsed.logs : [],
+          resellers: parsed.resellers && typeof parsed.resellers === "object" ? parsed.resellers : {},
         };
       }
-      return { licenses: {}, sessions: {}, logs: [] };
+      return { licenses: {}, sessions: {}, logs: [], resellers: {} };
     } catch {
-      return { licenses: {}, sessions: {}, logs: [] };
+      return { licenses: {}, sessions: {}, logs: [], resellers: {} };
     }
   }
   ensureDb();
@@ -78,9 +79,10 @@ async function readDb() {
       licenses: parsed.licenses || {},
       sessions: parsed.sessions || {},
       logs: Array.isArray(parsed.logs) ? parsed.logs : [],
+      resellers: parsed.resellers && typeof parsed.resellers === "object" ? parsed.resellers : {},
     };
   } catch {
-    return { licenses: {}, sessions: {}, logs: [] };
+    return { licenses: {}, sessions: {}, logs: [], resellers: {} };
   }
 }
 
@@ -110,26 +112,61 @@ function timingSafeEqualStr(a, b) {
   return crypto.timingSafeEqual(ha, hb);
 }
 
-function createSignedToken() {
+function sanitizeUsername(u) {
+  if (typeof u !== "string") return "";
+  return u.trim().toLowerCase().replace(/[^a-z0-9_.-]/g, "").slice(0, 32);
+}
+
+function hashPassword(pw) {
+  const salt = crypto.randomBytes(16).toString("hex");
+  const hash = crypto.scryptSync(String(pw || ""), salt, 32).toString("hex");
+  return `${salt}:${hash}`;
+}
+
+function verifyPassword(pw, stored) {
+  if (!stored || typeof stored !== "string" || !stored.includes(":")) return false;
+  const [salt, expectedHex] = stored.split(":");
+  if (!salt || !expectedHex) return false;
+  try {
+    const actual = crypto.scryptSync(String(pw || ""), salt, 32);
+    const expected = Buffer.from(expectedHex, "hex");
+    if (actual.length !== expected.length) return false;
+    return crypto.timingSafeEqual(actual, expected);
+  } catch {
+    return false;
+  }
+}
+
+function createSignedToken(role = "admin", username = "David") {
   const payload = Buffer.from(
-    JSON.stringify({ iat: Date.now(), exp: Date.now() + SESSION_TTL_MS, jti: crypto.randomBytes(16).toString("hex") })
+    JSON.stringify({
+      role,
+      username,
+      iat: Date.now(),
+      exp: Date.now() + SESSION_TTL_MS,
+      jti: crypto.randomBytes(16).toString("hex"),
+    })
   ).toString("base64url");
   const sig = crypto.createHmac("sha256", SESSION_SIGNING_KEY).update(payload).digest("base64url");
   return `${payload}.${sig}`;
 }
 
 function verifySignedToken(token) {
-  if (!token || typeof token !== "string" || revokedTokens.has(token)) return false;
+  if (!token || typeof token !== "string" || revokedTokens.has(token)) return null;
   const parts = token.split(".");
-  if (parts.length !== 2) return false;
+  if (parts.length !== 2) return null;
   const [payload, sig] = parts;
   const expected = crypto.createHmac("sha256", SESSION_SIGNING_KEY).update(payload).digest("base64url");
-  if (!timingSafeEqualStr(sig, expected)) return false;
+  if (!timingSafeEqualStr(sig, expected)) return null;
   try {
     const data = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
-    return Boolean(data && typeof data.exp === "number" && Date.now() < data.exp);
+    if (!data || typeof data.exp !== "number" || Date.now() >= data.exp) return null;
+    return {
+      role: data.role === "reseller" ? "reseller" : "admin",
+      username: String(data.username || "David"),
+    };
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -247,13 +284,25 @@ function getAdminToken(req) {
   return m ? decodeURIComponent(m[1]) : "";
 }
 
-function requireAdmin(req, res) {
+function requireAuth(req, res, db, adminOnly = false) {
   const token = getAdminToken(req);
-  if (!verifySignedToken(token)) {
+  const sess = verifySignedToken(token);
+  if (!sess) {
     sendJson(res, 401, { ok: false, error: "No autorizado" });
-    return false;
+    return null;
   }
-  return true;
+  if (sess.role === "reseller") {
+    if (adminOnly) {
+      sendJson(res, 403, { ok: false, error: "Solo el administrador principal puede hacer esto." });
+      return null;
+    }
+    const r = db?.resellers?.[sess.username];
+    if (!r || !r.active) {
+      sendJson(res, 401, { ok: false, error: "Cuenta de sub-reseller desactivada o eliminada." });
+      return null;
+    }
+  }
+  return sess;
 }
 
 function verifyAppSignature(req, rawBodyObj) {
@@ -423,22 +472,48 @@ async function handleApi(req, res, urlPath) {
     }
 
     const body = await parseBody(req);
-    if (!timingSafeEqualStr(String(body.password || ""), ADMIN_PASSWORD)) {
+    const rawUser = sanitizeUsername(body.username || "");
+    const password = String(body.password || "");
+    const db = await readDb();
+
+    let sessionRole = null;
+    let sessionUser = null;
+
+    if (!rawUser || rawUser === "admin" || rawUser === "david") {
+      if (timingSafeEqualStr(password, ADMIN_PASSWORD)) {
+        sessionRole = "admin";
+        sessionUser = "David";
+      }
+    } else {
+      const resRec = db.resellers[rawUser];
+      if (resRec && resRec.active && verifyPassword(password, resRec.passwordHash)) {
+        sessionRole = "reseller";
+        sessionUser = rawUser;
+      }
+    }
+
+    if (!sessionRole) {
       rec.count++;
       if (rec.count >= 5) rec.blockedUntil = now + 15 * 60 * 1000;
       loginAttempts.set(ip, rec);
-      const db = await readDb();
-      appendLog(db, { event: "ADMIN_FAIL", status: "RECHAZADO", key: "-", iosModel: "Web", iosVersion: "-", ip });
+      appendLog(db, {
+        event: "ADMIN_FAIL",
+        status: "RECHAZADO",
+        key: rawUser || "admin",
+        iosModel: "Web",
+        iosVersion: "-",
+        ip,
+      });
       await writeDb(db);
-      return sendJson(res, 401, { ok: false, error: "Contraseña incorrecta" });
+      return sendJson(res, 401, { ok: false, error: "Usuario o contraseña incorrecta" });
     }
 
     loginAttempts.delete(ip);
-    const token = createSignedToken();
+    const token = createSignedToken(sessionRole, sessionUser);
     const isHttps = req.headers["x-forwarded-proto"] === "https";
     const secureFlag = isHttps ? "; Secure" : "";
     res.setHeader("Set-Cookie", `ge_admin=${encodeURIComponent(token)}; HttpOnly; Path=/; SameSite=Strict${secureFlag}`);
-    return sendJson(res, 200, { ok: true, token });
+    return sendJson(res, 200, { ok: true, token, role: sessionRole, username: sessionUser });
   }
 
   if (urlPath === "/api/admin/logout" && req.method === "POST") {
@@ -449,42 +524,69 @@ async function handleApi(req, res, urlPath) {
   }
 
   if (urlPath === "/api/admin/dashboard" && req.method === "GET") {
-    if (!requireAdmin(req, res)) return;
     const db = await readDb();
+    const sess = requireAuth(req, res, db, false);
+    if (!sess) return;
     const active = pruneActiveSessions(db);
     await writeDb(db);
-    const list = Object.values(db.licenses).sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
+
+    const isAdmin = sess.role === "admin";
+    const allLicenses = Object.values(db.licenses).sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
+    const licenses = isAdmin ? allLicenses : allLicenses.filter((l) => l.createdBy === sess.username);
+    const ownKeys = new Set(licenses.map((l) => l.key));
+    const sessions = isAdmin ? active : active.filter((s) => ownKeys.has(s.key));
+    const logs = isAdmin ? db.logs.slice(0, 80) : db.logs.filter((l) => ownKeys.has(l.key)).slice(0, 80);
+
+    const resellers = isAdmin
+      ? Object.values(db.resellers)
+          .sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""))
+          .map((r) => ({
+            username: r.username,
+            active: Boolean(r.active),
+            note: r.note || "",
+            createdAt: r.createdAt,
+            licenseCount: allLicenses.filter((l) => l.createdBy === r.username).length,
+          }))
+      : [];
+
     return sendJson(res, 200, {
       ok: true,
-      activeUsers: active.length,
-      sessions: active,
-      licenses: list,
-      logs: db.logs.slice(0, 80),
+      user: { role: sess.role, username: sess.username },
+      activeUsers: sessions.length,
+      sessions,
+      licenses,
+      resellers,
+      logs,
     });
   }
 
   if (urlPath === "/api/admin/licenses/create" && req.method === "POST") {
-    if (!requireAdmin(req, res)) return;
+    const db = await readDb();
+    const sess = requireAuth(req, res, db, false);
+    if (!sess) return;
     const body = await parseBody(req);
     const count = Math.min(Math.max(Math.floor(Number(body.count || 1)), 1), 100);
-    const days = Math.min(Math.max(Math.floor(Number(body.days || 0)), 0), 3650);
+    const rawDays = Number(body.days ?? 0);
+    const days = Number.isFinite(rawDays) ? Math.min(Math.max(Math.floor(rawDays), 0), 36500) : 0;
     const prefix = String(body.prefix || "GLOBAL");
     const note = String(body.note || "").replace(/[<>]/g, "").slice(0, 100);
     const customKey = sanitizeKey(body.customKey || "");
 
-    const db = await readDb();
     const created = [];
+    const seenInBatch = new Set();
     const expiresAt = days > 0 ? new Date(Date.now() + days * 86400 * 1000).toISOString() : "permanente";
+    const nowIso = new Date().toISOString();
 
     if (customKey) {
       if (!isValidKeyFormat(customKey)) {
         return sendJson(res, 400, { ok: false, error: "Formato inválido (usa A-Z, 0-9, guiones, 4-64 chars)" });
       }
       if (db.licenses[customKey]) {
-        return sendJson(res, 409, { ok: false, error: "Esa licencia ya existe" });
+        return sendJson(res, 409, { ok: false, error: "Esa licencia ya existe y no puede repetirse" });
       }
       const lic = {
-        key: customKey, createdAt: new Date().toISOString(), expiresAt,
+        key: customKey, createdAt: nowIso, expiresAt, days,
+        createdBy: sess.username, createdByRole: sess.role,
         hwid: null, usedAt: null, lastSeenAt: null, iosModel: null, iosVersion: null,
         banned: false, uses: 0, note,
       };
@@ -493,9 +595,18 @@ async function handleApi(req, res, urlPath) {
     } else {
       for (let i = 0; i < count; i++) {
         let k = generateKey(prefix);
-        while (db.licenses[k]) k = generateKey(prefix);
+        let guard = 0;
+        while ((db.licenses[k] || seenInBatch.has(k)) && guard < 200) {
+          k = generateKey(prefix);
+          guard++;
+        }
+        if (db.licenses[k] || seenInBatch.has(k)) {
+          return sendJson(res, 500, { ok: false, error: "No se pudo generar clave única, intenta de nuevo" });
+        }
+        seenInBatch.add(k);
         const lic = {
-          key: k, createdAt: new Date().toISOString(), expiresAt,
+          key: k, createdAt: nowIso, expiresAt, days,
+          createdBy: sess.username, createdByRole: sess.role,
           hwid: null, usedAt: null, lastSeenAt: null, iosModel: null, iosVersion: null,
           banned: false, uses: 0, note,
         };
@@ -505,69 +616,86 @@ async function handleApi(req, res, urlPath) {
     }
 
     appendLog(db, {
-      event: "ADMIN_CREATE", status: "OK",
+      event: sess.role === "reseller" ? `RESELLER_${sess.username}` : "ADMIN_CREATE",
+      status: "OK",
       key: created.map((c) => c.key).join(", ").slice(0, 120),
-      iosModel: "Admin Web", iosVersion: `${created.length} key(s)`, ip,
+      iosModel: sess.username,
+      iosVersion: `${created.length} key(s)`,
+      ip,
     });
     await writeDb(db);
     return sendJson(res, 200, { ok: true, created });
   }
 
   if (urlPath === "/api/admin/licenses/reset" && req.method === "POST") {
-    if (!requireAdmin(req, res)) return;
+    const db = await readDb();
+    const sess = requireAuth(req, res, db, false);
+    if (!sess) return;
     const body = await parseBody(req);
     const key = sanitizeKey(body.key);
-    const db = await readDb();
     const lic = db.licenses[key];
     if (!lic) return sendJson(res, 404, { ok: false, error: "No encontrada" });
+    if (sess.role === "reseller" && lic.createdBy !== sess.username) {
+      return sendJson(res, 403, { ok: false, error: "No puedes modificar licencias de otro usuario" });
+    }
 
     if (lic.hwid && db.sessions[lic.hwid]) delete db.sessions[lic.hwid];
     lic.hwid = null;
     lic.iosModel = null;
     lic.iosVersion = null;
-    appendLog(db, { event: "ADMIN_RESET", status: "RESET", key, iosModel: "Admin Web", iosVersion: "-", ip });
+    appendLog(db, { event: "ADMIN_RESET", status: "RESET", key, iosModel: sess.username, iosVersion: "-", ip });
     await writeDb(db);
     return sendJson(res, 200, { ok: true, license: lic });
   }
 
   if (urlPath === "/api/admin/licenses/toggle-ban" && req.method === "POST") {
-    if (!requireAdmin(req, res)) return;
+    const db = await readDb();
+    const sess = requireAuth(req, res, db, false);
+    if (!sess) return;
     const body = await parseBody(req);
     const key = sanitizeKey(body.key);
-    const db = await readDb();
     const lic = db.licenses[key];
     if (!lic) return sendJson(res, 404, { ok: false, error: "No encontrada" });
+    if (sess.role === "reseller" && lic.createdBy !== sess.username) {
+      return sendJson(res, 403, { ok: false, error: "No puedes modificar licencias de otro usuario" });
+    }
 
     lic.banned = !lic.banned;
     if (lic.banned && lic.hwid && db.sessions[lic.hwid]) delete db.sessions[lic.hwid];
-    appendLog(db, { event: "ADMIN_BAN", status: lic.banned ? "BANEADA" : "DESBANEADA", key, iosModel: "Admin Web", iosVersion: "-", ip });
+    appendLog(db, { event: "ADMIN_BAN", status: lic.banned ? "BANEADA" : "DESBANEADA", key, iosModel: sess.username, iosVersion: "-", ip });
     await writeDb(db);
     return sendJson(res, 200, { ok: true, license: lic });
   }
 
   if (urlPath === "/api/admin/licenses/delete" && req.method === "POST") {
-    if (!requireAdmin(req, res)) return;
+    const db = await readDb();
+    const sess = requireAuth(req, res, db, false);
+    if (!sess) return;
     const body = await parseBody(req);
     const key = sanitizeKey(body.key);
-    const db = await readDb();
     const lic = db.licenses[key];
     if (!lic) return sendJson(res, 404, { ok: false, error: "No encontrada" });
+    if (sess.role === "reseller" && lic.createdBy !== sess.username) {
+      return sendJson(res, 403, { ok: false, error: "No puedes eliminar licencias de otro usuario" });
+    }
 
     if (lic.hwid && db.sessions[lic.hwid]) delete db.sessions[lic.hwid];
     delete db.licenses[key];
-    appendLog(db, { event: "ADMIN_DELETE", status: "ELIMINADA", key, iosModel: "Admin Web", iosVersion: "-", ip });
+    appendLog(db, { event: "ADMIN_DELETE", status: "ELIMINADA", key, iosModel: sess.username, iosVersion: "-", ip });
     await writeDb(db);
     return sendJson(res, 200, { ok: true });
   }
 
   if (urlPath === "/api/admin/licenses/purge-used" && req.method === "POST") {
-    if (!requireAdmin(req, res)) return;
+    const db = await readDb();
+    const sess = requireAuth(req, res, db, false);
+    if (!sess) return;
     const body = await parseBody(req);
     const includeExpired = Boolean(body.includeExpired);
-    const db = await readDb();
     let removed = 0;
 
     for (const [k, lic] of Object.entries(db.licenses)) {
+      if (sess.role === "reseller" && lic.createdBy !== sess.username) continue;
       const used = Boolean(lic.usedAt || lic.hwid || (lic.uses || 0) > 0);
       const expired = includeExpired && isExpired(lic);
       if (used || expired) {
@@ -577,9 +705,79 @@ async function handleApi(req, res, urlPath) {
       }
     }
 
-    appendLog(db, { event: "ADMIN_PURGE_USED", status: `BORRADAS_${removed}`, key: `${removed} licencia(s)`, iosModel: "Admin Web", iosVersion: "-", ip });
+    appendLog(db, { event: "ADMIN_PURGE_USED", status: `BORRADAS_${removed}`, key: `${removed} licencia(s)`, iosModel: sess.username, iosVersion: "-", ip });
     await writeDb(db);
     return sendJson(res, 200, { ok: true, removed });
+  }
+
+  if (urlPath === "/api/admin/licenses/delete-all" && req.method === "POST") {
+    const db = await readDb();
+    const sess = requireAuth(req, res, db, true);
+    if (!sess) return;
+    const total = Object.keys(db.licenses).length;
+    db.licenses = {};
+    db.sessions = {};
+    db.logs = [];
+    await writeDb(db);
+    return sendJson(res, 200, { ok: true, removed: total });
+  }
+
+  if (urlPath === "/api/admin/resellers/create" && req.method === "POST") {
+    const db = await readDb();
+    const sess = requireAuth(req, res, db, true);
+    if (!sess) return;
+    const body = await parseBody(req);
+    const username = sanitizeUsername(body.username || "");
+    const password = String(body.password || "");
+    const note = String(body.note || "").replace(/[<>]/g, "").slice(0, 100);
+
+    if (username.length < 3 || username === "admin" || username === "david") {
+      return sendJson(res, 400, { ok: false, error: "Usuario inválido (mínimo 3 caracteres, distinto de admin)" });
+    }
+    if (password.length < 4) {
+      return sendJson(res, 400, { ok: false, error: "La contraseña debe tener al menos 4 caracteres" });
+    }
+    if (db.resellers[username]) {
+      return sendJson(res, 409, { ok: false, error: "Ese usuario sub-reseller ya existe" });
+    }
+
+    db.resellers[username] = {
+      username,
+      passwordHash: hashPassword(password),
+      active: true,
+      note,
+      createdAt: new Date().toISOString(),
+    };
+    appendLog(db, { event: "RESELLER_CREATE", status: "OK", key: username, iosModel: sess.username, iosVersion: "Sub-Reseller", ip });
+    await writeDb(db);
+    return sendJson(res, 200, { ok: true, reseller: { username, active: true, note } });
+  }
+
+  if (urlPath === "/api/admin/resellers/toggle" && req.method === "POST") {
+    const db = await readDb();
+    const sess = requireAuth(req, res, db, true);
+    if (!sess) return;
+    const body = await parseBody(req);
+    const username = sanitizeUsername(body.username || "");
+    const r = db.resellers[username];
+    if (!r) return sendJson(res, 404, { ok: false, error: "Sub-reseller no encontrado" });
+    r.active = !r.active;
+    appendLog(db, { event: "RESELLER_TOGGLE", status: r.active ? "ACTIVO" : "PAUSADO", key: username, iosModel: sess.username, iosVersion: "-", ip });
+    await writeDb(db);
+    return sendJson(res, 200, { ok: true, active: r.active });
+  }
+
+  if (urlPath === "/api/admin/resellers/delete" && req.method === "POST") {
+    const db = await readDb();
+    const sess = requireAuth(req, res, db, true);
+    if (!sess) return;
+    const body = await parseBody(req);
+    const username = sanitizeUsername(body.username || "");
+    if (!db.resellers[username]) return sendJson(res, 404, { ok: false, error: "Sub-reseller no encontrado" });
+    delete db.resellers[username];
+    appendLog(db, { event: "RESELLER_DELETE", status: "ELIMINADO", key: username, iosModel: sess.username, iosVersion: "-", ip });
+    await writeDb(db);
+    return sendJson(res, 200, { ok: true });
   }
 
   return sendJson(res, 404, { ok: false, error: "Ruta no encontrada" });
