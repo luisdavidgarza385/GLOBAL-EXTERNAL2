@@ -46,7 +46,7 @@ typedef NS_ENUM(NSInteger, SHLicStatus) {
 @property (nonatomic, copy, readonly) NSString *iosModel;
 @property (nonatomic, copy, readonly) NSString *iosVersion;
 @property (nonatomic, copy, readonly) NSString *savedKey;
-@property (nonatomic, copy, readonly) NSDate   *savedAt;
+@property (nonatomic, strong, readonly) NSDate   *savedAt;
 - (void)saveKey:(NSString *)key;
 - (void)clearKey;
 - (NSString *)sanitize:(NSString *)key;

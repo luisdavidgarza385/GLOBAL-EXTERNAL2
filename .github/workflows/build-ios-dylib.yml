@@ -16,7 +16,7 @@ jobs:
           SDK=$(xcrun --sdk iphoneos --show-sdk-path)
           if ! xcrun --sdk iphoneos clang -arch arm64 -isysroot "$SDK" -miphoneos-version-min=15.0 \
             -dynamiclib -fobjc-arc -install_name @executable_path/SHLic.dylib \
-            -framework Foundation -framework UIKit -framework QuartzCore -framework ImageIO \
+            -framework Foundation -framework UIKit -framework QuartzCore -framework CoreGraphics -framework ImageIO \
             proyecto/SHLic/SHLic.m -o SHLic.dylib > clang_build.log 2>&1; then
             cat clang_build.log
             ERR_MSG=$(head -n 20 clang_build.log | tr '\n' ' ')
