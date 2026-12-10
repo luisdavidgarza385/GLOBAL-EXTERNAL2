@@ -65,11 +65,13 @@ async function readDb() {
           sessions: parsed.sessions || {},
           logs: Array.isArray(parsed.logs) ? parsed.logs : [],
           resellers: parsed.resellers && typeof parsed.resellers === "object" ? parsed.resellers : {},
+          announcements: Array.isArray(parsed.announcements) ? parsed.announcements : [],
+          chat: Array.isArray(parsed.chat) ? parsed.chat : [],
         };
       }
-      return { licenses: {}, sessions: {}, logs: [], resellers: {} };
+      return { licenses: {}, sessions: {}, logs: [], resellers: {}, announcements: [], chat: [] };
     } catch {
-      return { licenses: {}, sessions: {}, logs: [], resellers: {} };
+      return { licenses: {}, sessions: {}, logs: [], resellers: {}, announcements: [], chat: [] };
     }
   }
   ensureDb();
@@ -80,9 +82,11 @@ async function readDb() {
       sessions: parsed.sessions || {},
       logs: Array.isArray(parsed.logs) ? parsed.logs : [],
       resellers: parsed.resellers && typeof parsed.resellers === "object" ? parsed.resellers : {},
+      announcements: Array.isArray(parsed.announcements) ? parsed.announcements : [],
+      chat: Array.isArray(parsed.chat) ? parsed.chat : [],
     };
   } catch {
-    return { licenses: {}, sessions: {}, logs: [], resellers: {} };
+    return { licenses: {}, sessions: {}, logs: [], resellers: {}, announcements: [], chat: [] };
   }
 }
 
@@ -249,22 +253,29 @@ function parseBody(req) {
   });
 }
 
-function securityHeaders(isApi) {
+function securityHeaders(isApi, allowCrossOrigin = false) {
   const h = {
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "no-referrer",
-    "Permissions-Policy": "geolocation=(), camera=(), microphone=()",
+    "X-DNS-Prefetch-Control": "off",
+    "X-Permitted-Cross-Domain-Policies": "none",
+    "Permissions-Policy": "geolocation=(), camera=(), microphone=(), payment=(), usb=()",
     "Content-Security-Policy":
-      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'",
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; form-action 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'",
   };
-  if (isApi) h["Cache-Control"] = "no-store, no-cache, must-revalidate";
+  if (!allowCrossOrigin) {
+    h["Cross-Origin-Opener-Policy"] = "same-origin";
+    h["Cross-Origin-Resource-Policy"] = "same-origin";
+  }
+  if (isApi) h["Cache-Control"] = "no-store, no-cache, must-revalidate, private";
   return h;
 }
 
 function sendJson(res, status, obj, allowCrossOrigin = false) {
   const headers = {
-    ...securityHeaders(true),
+    ...securityHeaders(true, allowCrossOrigin),
     "Content-Type": "application/json; charset=utf-8",
   };
   if (allowCrossOrigin) {
@@ -284,7 +295,25 @@ function getAdminToken(req) {
   return m ? decodeURIComponent(m[1]) : "";
 }
 
+function verifySameOriginIfBrowser(req, res) {
+  const origin = req.headers.origin;
+  const host = req.headers.host;
+  if (origin && host) {
+    try {
+      if (new URL(origin).host !== host) {
+        sendJson(res, 403, { ok: false, error: "Origen no permitido" });
+        return false;
+      }
+    } catch {
+      sendJson(res, 403, { ok: false, error: "Origen inválido" });
+      return false;
+    }
+  }
+  return true;
+}
+
 function requireAuth(req, res, db, adminOnly = false) {
+  if (req.method === "POST" && !verifySameOriginIfBrowser(req, res)) return null;
   const token = getAdminToken(req);
   const sess = verifySignedToken(token);
   if (!sess) {
@@ -556,6 +585,8 @@ async function handleApi(req, res, urlPath) {
       sessions,
       licenses,
       resellers,
+      announcements: db.announcements.slice(0, 50),
+      chat: db.chat.slice(-100),
       logs,
     });
   }
@@ -780,11 +811,96 @@ async function handleApi(req, res, urlPath) {
     return sendJson(res, 200, { ok: true });
   }
 
+  if (urlPath === "/api/admin/announcements/create" && req.method === "POST") {
+    const db = await readDb();
+    const sess = requireAuth(req, res, db, true);
+    if (!sess) return;
+    const body = await parseBody(req);
+    const title = String(body.title || "Actualización del sistema").replace(/[<>]/g, "").trim().slice(0, 80) || "Actualización";
+    const message = String(body.message || "").replace(/[<>]/g, "").trim().slice(0, 800);
+    if (!message) {
+      return sendJson(res, 400, { ok: false, error: "Escribe el mensaje del anuncio" });
+    }
+    const item = {
+      id: crypto.randomUUID(),
+      title,
+      message,
+      author: sess.username,
+      at: new Date().toISOString(),
+    };
+    db.announcements.unshift(item);
+    if (db.announcements.length > 50) db.announcements.length = 50;
+    appendLog(db, { event: "ANUNCIO_GLOBAL", status: "OK", key: title.slice(0, 40), iosModel: sess.username, iosVersion: "Web", ip });
+    await writeDb(db);
+    return sendJson(res, 200, { ok: true, announcement: item });
+  }
+
+  if (urlPath === "/api/admin/announcements/delete" && req.method === "POST") {
+    const db = await readDb();
+    const sess = requireAuth(req, res, db, true);
+    if (!sess) return;
+    const body = await parseBody(req);
+    const id = String(body.id || "");
+    db.announcements = db.announcements.filter((a) => a.id !== id);
+    await writeDb(db);
+    return sendJson(res, 200, { ok: true });
+  }
+
+  if (urlPath === "/api/admin/chat/send" && req.method === "POST") {
+    if (!checkRateLimit("chat", ip, 25, 60 * 1000)) {
+      return sendJson(res, 429, { ok: false, error: "Demasiados mensajes seguidos, espera un momento." });
+    }
+    const db = await readDb();
+    const sess = requireAuth(req, res, db, false);
+    if (!sess) return;
+    const body = await parseBody(req);
+    const message = String(body.message || "").replace(/[<>]/g, "").trim().slice(0, 500);
+    if (!message) {
+      return sendJson(res, 400, { ok: false, error: "Escribe un mensaje para enviar" });
+    }
+    const msg = {
+      id: crypto.randomUUID(),
+      author: sess.username,
+      role: sess.role,
+      message,
+      at: new Date().toISOString(),
+    };
+    db.chat.push(msg);
+    if (db.chat.length > 150) db.chat = db.chat.slice(-150);
+    await writeDb(db);
+    return sendJson(res, 200, { ok: true, message: msg });
+  }
+
+  if (urlPath === "/api/admin/chat/delete" && req.method === "POST") {
+    const db = await readDb();
+    const sess = requireAuth(req, res, db, true);
+    if (!sess) return;
+    const body = await parseBody(req);
+    const id = String(body.id || "");
+    db.chat = db.chat.filter((m) => m.id !== id);
+    await writeDb(db);
+    return sendJson(res, 200, { ok: true });
+  }
+
+  if (urlPath === "/api/admin/chat/clear" && req.method === "POST") {
+    const db = await readDb();
+    const sess = requireAuth(req, res, db, true);
+    if (!sess) return;
+    db.chat = [];
+    await writeDb(db);
+    return sendJson(res, 200, { ok: true });
+  }
+
   return sendJson(res, 404, { ok: false, error: "Ruta no encontrada" });
 }
 
 function serveStatic(res, urlPath) {
-  const safePath = urlPath === "/" ? "/index.html" : urlPath;
+  const safePath =
+    urlPath === "/"
+      ? "/index.html"
+      : urlPath === "/favicon.ico"
+      ? "/assets/GlobalLogo.png"
+      : urlPath;
   const full = path.normalize(path.join(PUBLIC_DIR, safePath));
   if (!full.startsWith(PUBLIC_DIR) || !fs.existsSync(full) || fs.statSync(full).isDirectory()) {
     res.writeHead(404, { ...securityHeaders(false), "Content-Type": "text/plain; charset=utf-8" });

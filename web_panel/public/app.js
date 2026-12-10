@@ -2,6 +2,8 @@ let state = {
   user: { role: "admin", username: "David" },
   licenses: [],
   resellers: [],
+  announcements: [],
+  chat: [],
   logs: [],
   activeUsers: 0,
 };
@@ -13,8 +15,21 @@ const TAB_TITLES = {
   create: "Crear Licencias",
   licenses: "Licencias",
   resellers: "Sub-Resellers",
+  announcements: "Anuncios Oficiales",
+  chat: "Chat Global",
   logs: "Log en Vivo",
 };
+
+const ANN_SEEN_KEY = "ge_last_seen_ann_at";
+function getLastSeenAnnAt() {
+  return localStorage.getItem(ANN_SEEN_KEY) || "";
+}
+function markAnnouncementsRead() {
+  const newest = (state.announcements || [])[0];
+  const ts = newest ? newest.at : new Date().toISOString();
+  localStorage.setItem(ANN_SEEN_KEY, ts);
+  renderCommunications();
+}
 
 async function api(url, body) {
   const opts = {
@@ -34,7 +49,7 @@ async function api(url, body) {
 
 function switchTab(tab) {
   activeTab = tab;
-  for (const t of ["create", "licenses", "resellers", "logs"]) {
+  for (const t of ["create", "licenses", "resellers", "announcements", "chat", "logs"]) {
     const sec = document.getElementById(`tab-${t}`);
     if (sec) sec.classList.toggle("hidden", t !== tab);
   }
@@ -43,6 +58,11 @@ function switchTab(tab) {
   }
   const topTitle = document.getElementById("topbarTitle");
   if (topTitle) topTitle.textContent = TAB_TITLES[tab] || "Panel";
+  if (tab === "announcements") markAnnouncementsRead();
+  if (tab === "chat") {
+    const box = document.getElementById("chatBox");
+    if (box) box.scrollTop = box.scrollHeight;
+  }
 }
 
 async function adminLogin() {
@@ -86,6 +106,8 @@ function applyRoleUI() {
   document.getElementById("roleSubtitle").textContent = isAdmin ? "Administrador" : "Sub-Reseller";
   document.getElementById("navResellersBtn").classList.toggle("hidden", !isAdmin);
   document.getElementById("btnDeleteAll").classList.toggle("hidden", !isAdmin);
+  document.getElementById("annAdminFormCard").classList.toggle("hidden", !isAdmin);
+  document.getElementById("btnClearChat").classList.toggle("hidden", !isAdmin);
   if (!isAdmin && activeTab === "resellers") switchTab("create");
 }
 
@@ -336,6 +358,153 @@ function renderAll() {
   }
 
   renderRecentCreated();
+  renderCommunications();
+}
+
+function fmtExactMinute(iso) {
+  if (!iso) return "-";
+  return new Date(iso).toLocaleString("es-MX", {
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function renderCommunications() {
+  const isAdmin = !state.user || state.user.role === "admin";
+  const announcements = state.announcements || [];
+  const chat = state.chat || [];
+  const lastSeen = getLastSeenAnnAt();
+
+  const unreadList = announcements.filter((a) => !lastSeen || a.at > lastSeen);
+  const unreadCount = unreadList.length;
+
+  const navUnread = document.getElementById("navAnnUnread");
+  const topBadge = document.getElementById("notifUnreadBadge");
+  const bellBtn = document.getElementById("notifBellBtn");
+  navUnread.textContent = String(unreadCount);
+  navUnread.classList.toggle("hidden", unreadCount === 0);
+  topBadge.textContent = String(unreadCount);
+  topBadge.classList.toggle("hidden", unreadCount === 0);
+  bellBtn.classList.toggle("has-unread", unreadCount > 0);
+  document.getElementById("navChatCount").textContent = String(chat.length);
+
+  const banner = document.getElementById("latestAnnBanner");
+  if (unreadCount > 0 && activeTab !== "announcements") {
+    const top = unreadList[0];
+    document.getElementById("bannerAnnTitle").textContent = `📢 ${top.title} (${top.author || "Admin"})`;
+    document.getElementById("bannerAnnMsg").textContent = top.message;
+    document.getElementById("bannerAnnTime").textContent = `Enviado: ${fmtExactMinute(top.at)}`;
+    banner.classList.remove("hidden");
+  } else {
+    banner.classList.add("hidden");
+  }
+
+  const annList = document.getElementById("annList");
+  annList.replaceChildren();
+  if (!announcements.length) {
+    const empty = document.createElement("div");
+    empty.style.color = "var(--text-muted)";
+    empty.style.fontSize = "13px";
+    empty.style.padding = "18px 0";
+    empty.textContent = "No hay anuncios publicados todavía.";
+    annList.appendChild(empty);
+  } else {
+    for (const a of announcements) {
+      const isUnread = !lastSeen || a.at > lastSeen;
+      const box = document.createElement("div");
+      box.className = "ann-item" + (isUnread ? " unread" : "");
+
+      const head = document.createElement("div");
+      head.className = "ann-head";
+
+      const title = document.createElement("div");
+      title.className = "ann-title";
+      title.textContent = a.title || "Actualización";
+
+      const metaWrap = document.createElement("div");
+      metaWrap.className = "row";
+      const meta = document.createElement("span");
+      meta.className = "ann-meta";
+      meta.textContent = `${a.author || "David"} · ${fmtExactMinute(a.at)}`;
+      metaWrap.appendChild(meta);
+
+      if (isUnread) {
+        const badge = document.createElement("span");
+        badge.className = "pill pill-used";
+        badge.textContent = "NUEVO";
+        metaWrap.appendChild(badge);
+      }
+      if (isAdmin) {
+        metaWrap.appendChild(makeBtn("Eliminar", "btn-danger btn-sm", () => deleteAnnouncement(a.id)));
+      }
+
+      head.appendChild(title);
+      head.appendChild(metaWrap);
+
+      const body = document.createElement("div");
+      body.className = "ann-body";
+      body.textContent = a.message;
+
+      box.appendChild(head);
+      box.appendChild(body);
+      annList.appendChild(box);
+    }
+  }
+
+  const chatBox = document.getElementById("chatBox");
+  const nearBottom = chatBox.scrollHeight - chatBox.scrollTop - chatBox.clientHeight < 60;
+  chatBox.replaceChildren();
+  if (!chat.length) {
+    const empty = document.createElement("div");
+    empty.style.color = "var(--text-muted)";
+    empty.style.fontSize = "13px";
+    empty.style.textAlign = "center";
+    empty.style.margin = "auto 0";
+    empty.textContent = "Aún no hay mensajes. ¡Escribe el primero para iniciar la conversación!";
+    chatBox.appendChild(empty);
+  } else {
+    for (const m of chat) {
+      const item = document.createElement("div");
+      const fromAdm = m.role === "admin";
+      item.className = "chat-msg" + (fromAdm ? " from-admin" : "");
+
+      const head = document.createElement("div");
+      head.className = "chat-msg-head";
+
+      const left = document.createElement("span");
+      left.className = "chat-author";
+      left.textContent = m.author || "Usuario";
+
+      const tag = document.createElement("span");
+      tag.className = "role-tag " + (fromAdm ? "role-admin" : "role-reseller");
+      tag.textContent = fromAdm ? "Admin" : "Sub-Reseller";
+      left.appendChild(tag);
+
+      const right = document.createElement("span");
+      right.className = "row";
+      const tm = document.createElement("span");
+      tm.className = "chat-time mono";
+      tm.textContent = fmtExactMinute(m.at);
+      right.appendChild(tm);
+      if (isAdmin) {
+        right.appendChild(makeBtn("✕", "btn-danger btn-sm", () => deleteChatMsg(m.id)));
+      }
+
+      head.appendChild(left);
+      head.appendChild(right);
+
+      const txt = document.createElement("div");
+      txt.className = "chat-text";
+      txt.textContent = m.message;
+
+      item.appendChild(head);
+      item.appendChild(txt);
+      chatBox.appendChild(item);
+    }
+  }
+  if (nearBottom) chatBox.scrollTop = chatBox.scrollHeight;
 }
 
 async function createLicenses() {
@@ -431,7 +600,55 @@ async function deleteReseller(username) {
   }
 }
 
+async function publishAnnouncement() {
+  const title = document.getElementById("annTitleInput").value;
+  const message = document.getElementById("annMsgInput").value;
+  const r = await api("/api/admin/announcements/create", { title, message });
+  if (!r.ok) return setMsg(r.error || "No se pudo publicar", "annFormMsg");
+  document.getElementById("annTitleInput").value = "";
+  document.getElementById("annMsgInput").value = "";
+  setMsg("Anuncio publicado y enviado a todos.", "annFormMsg");
+  await refresh();
+  markAnnouncementsRead();
+}
+
+async function deleteAnnouncement(id) {
+  const r = await api("/api/admin/announcements/delete", { id });
+  if (r.ok) await refresh();
+}
+
+async function sendChatMessage() {
+  const input = document.getElementById("chatInput");
+  const message = input.value;
+  if (!message.trim()) return;
+  const r = await api("/api/admin/chat/send", { message });
+  if (!r.ok) return setMsg(r.error || "No se pudo enviar", "chatMsgToast");
+  input.value = "";
+  setMsg("", "chatMsgToast");
+  await refresh();
+  const box = document.getElementById("chatBox");
+  box.scrollTop = box.scrollHeight;
+}
+
+async function deleteChatMsg(id) {
+  const r = await api("/api/admin/chat/delete", { id });
+  if (r.ok) await refresh();
+}
+
+async function clearAllChat() {
+  if (!confirm("¿Vaciar todo el chat global?")) return;
+  const r = await api("/api/admin/chat/clear", {});
+  if (r.ok) await refresh();
+}
+
 document.getElementById("btnLogin").addEventListener("click", adminLogin);
+document.getElementById("btnTogglePass")?.addEventListener("click", () => {
+  const inp = document.getElementById("adminPass");
+  const btn = document.getElementById("btnTogglePass");
+  const show = inp.type === "password";
+  inp.type = show ? "text" : "password";
+  btn.textContent = show ? "Ocultar" : "Ver";
+});
 document.getElementById("adminPass").addEventListener("keydown", (e) => {
   if (e.key === "Enter") adminLogin();
 });
@@ -440,6 +657,16 @@ document.getElementById("btnCreate").addEventListener("click", createLicenses);
 document.getElementById("btnPurge").addEventListener("click", purgeUsed);
 document.getElementById("btnDeleteAll").addEventListener("click", deleteAllLicenses);
 document.getElementById("btnCreateReseller").addEventListener("click", createReseller);
+document.getElementById("btnSendAnn").addEventListener("click", publishAnnouncement);
+document.getElementById("btnMarkAnnRead").addEventListener("click", markAnnouncementsRead);
+document.getElementById("notifBellBtn").addEventListener("click", () => switchTab("announcements"));
+document.getElementById("btnBannerView").addEventListener("click", () => switchTab("announcements"));
+document.getElementById("btnBannerDismiss").addEventListener("click", markAnnouncementsRead);
+document.getElementById("btnSendChat").addEventListener("click", sendChatMessage);
+document.getElementById("btnClearChat").addEventListener("click", clearAllChat);
+document.getElementById("chatInput").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") sendChatMessage();
+});
 document.getElementById("searchInput").addEventListener("input", renderAll);
 document.getElementById("btnClearSearch").addEventListener("click", () => {
   document.getElementById("searchInput").value = "";
