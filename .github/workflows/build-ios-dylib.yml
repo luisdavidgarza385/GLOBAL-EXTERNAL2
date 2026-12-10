@@ -1,0 +1,40 @@
+name: Build Global External IPA
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compile SHLic.dylib (arm64 iOS)
+        run: |
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          clang -arch arm64 -isysroot "$SDK" -miphoneos-version-min=15.0 \
+            -dynamiclib -fobjc-arc -install_name @executable_path/SHLic.dylib \
+            -framework Foundation -framework UIKit -framework QuartzCore -framework ImageIO \
+            proyecto/SHLic/SHLic.m -o SHLic.dylib
+
+      - name: Patch base IPA and inject compiled SHLic.dylib + assets
+        run: |
+          python3 parche/update_global_external.py \
+            --src IPA_ORIGINAL/STAR_HACKS_v4.ipa \
+            --dst IPA_LISTO/Global_External_v4_COMPILADO.ipa \
+            --logo proyecto/assets/GlobalLogo.png \
+            --bg proyecto/assets/GlobalBg.gif
+          mkdir -p _unpack
+          unzip -q IPA_LISTO/Global_External_v4_COMPILADO.ipa -d _unpack
+          cp SHLic.dylib _unpack/Payload/3106.app/SHLic.dylib
+          chmod 755 _unpack/Payload/3106.app/SHLic.dylib
+          rm -f IPA_LISTO/Global_External_v4_COMPILADO.ipa
+          (cd _unpack && zip -qr ../IPA_LISTO/Global_External_v4_COMPILADO.ipa Payload)
+
+      - name: Upload compiled IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Global_External_v4_COMPILADO
+          path: IPA_LISTO/Global_External_v4_COMPILADO.ipa

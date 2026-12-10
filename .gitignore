@@ -1,0 +1,5 @@
+# Datos locales y temporales
+web_panel/data/
+_unpack/
+*.tmp
+.DS_Store
