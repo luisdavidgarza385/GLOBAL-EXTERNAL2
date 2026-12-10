@@ -15,7 +15,7 @@ const path = require("path");
 const crypto = require("crypto");
 
 const PORT = Number(process.env.PORT || 3000);
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "GE_David_#2026!";
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "GLOBAL IOS19";
 const APP_API_SECRET = process.env.APP_API_SECRET || "";
 const SESSION_SIGNING_KEY = process.env.SESSION_SIGNING_KEY || crypto.createHash("sha256").update("ge-sess:" + ADMIN_PASSWORD).digest("hex");
 const UPSTASH_URL = (process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL || "").replace(/\/$/, "");
