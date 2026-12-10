@@ -6,6 +6,7 @@ services:
     rootDir: web_panel
     buildCommand: ""
     startCommand: node server.js
+    healthCheckPath: /api/health
     envVars:
       - key: ADMIN_PASSWORD
         generateValue: true

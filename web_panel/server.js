@@ -1,7 +1,12 @@
 #!/usr/bin/env node
 /**
- * Global External — Panel Web y API de Licencias en Tiempo Real (Hardened)
+ * Global External — Panel Web y API de Licencias en Tiempo Real (Hardened + Cloud 24/7)
  * Developer: David
+ *
+ * Persistencia:
+ *  - Si UPSTASH_REDIS_REST_URL y UPSTASH_REDIS_REST_TOKEN están definidos (Vercel / Render):
+ *    guarda el estado en Upstash Redis (persistente 24/7 sin pérdida al reiniciar).
+ *  - Si no, guarda en archivo local web_panel/data/db.json.
  */
 
 const http = require("http");
@@ -11,7 +16,11 @@ const crypto = require("crypto");
 
 const PORT = Number(process.env.PORT || 3000);
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "GE_David_#2026!";
-const APP_API_SECRET = process.env.APP_API_SECRET || ""; // opcional: HMAC para /api/license/*
+const APP_API_SECRET = process.env.APP_API_SECRET || "";
+const SESSION_SIGNING_KEY = process.env.SESSION_SIGNING_KEY || crypto.createHash("sha256").update("ge-sess:" + ADMIN_PASSWORD).digest("hex");
+const UPSTASH_URL = (process.env.UPSTASH_REDIS_REST_URL || "").replace(/\/$/, "");
+const UPSTASH_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || "";
+
 const DATA_DIR = path.join(__dirname, "data");
 const DB_PATH = path.join(DATA_DIR, "db.json");
 const PUBLIC_DIR = path.join(__dirname, "public");
@@ -21,12 +30,9 @@ const MAX_LOGS = 200;
 
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
-// token -> { createdAt, expiresAt, ip }
-const adminSessions = new Map();
-// ip -> { count, resetAt, blockedUntil }
 const loginAttempts = new Map();
-// key: "bucket:ip" -> { count, resetAt }
 const rateBuckets = new Map();
+const revokedTokens = new Set();
 
 function ensureDb() {
   if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -35,7 +41,36 @@ function ensureDb() {
   }
 }
 
-function readDb() {
+async function upstashCmd(args) {
+  const res = await fetch(UPSTASH_URL, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${UPSTASH_TOKEN}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(args),
+  });
+  if (!res.ok) throw new Error(`Upstash HTTP ${res.status}`);
+  return res.json();
+}
+
+async function readDb() {
+  if (UPSTASH_URL && UPSTASH_TOKEN) {
+    try {
+      const r = await upstashCmd(["GET", "ge:db"]);
+      if (r && r.result) {
+        const parsed = JSON.parse(r.result);
+        return {
+          licenses: parsed.licenses || {},
+          sessions: parsed.sessions || {},
+          logs: Array.isArray(parsed.logs) ? parsed.logs : [],
+        };
+      }
+      return { licenses: {}, sessions: {}, logs: [] };
+    } catch {
+      return { licenses: {}, sessions: {}, logs: [] };
+    }
+  }
   ensureDb();
   try {
     const parsed = JSON.parse(fs.readFileSync(DB_PATH, "utf8"));
@@ -49,7 +84,11 @@ function readDb() {
   }
 }
 
-function writeDb(db) {
+async function writeDb(db) {
+  if (UPSTASH_URL && UPSTASH_TOKEN) {
+    await upstashCmd(["SET", "ge:db", JSON.stringify(db)]);
+    return;
+  }
   ensureDb();
   const tmp = DB_PATH + ".tmp";
   fs.writeFileSync(tmp, JSON.stringify(db, null, 2), "utf8");
@@ -69,6 +108,29 @@ function timingSafeEqualStr(a, b) {
   const ha = crypto.createHash("sha256").update(String(a || "")).digest();
   const hb = crypto.createHash("sha256").update(String(b || "")).digest();
   return crypto.timingSafeEqual(ha, hb);
+}
+
+function createSignedToken() {
+  const payload = Buffer.from(
+    JSON.stringify({ iat: Date.now(), exp: Date.now() + SESSION_TTL_MS, jti: crypto.randomBytes(16).toString("hex") })
+  ).toString("base64url");
+  const sig = crypto.createHmac("sha256", SESSION_SIGNING_KEY).update(payload).digest("base64url");
+  return `${payload}.${sig}`;
+}
+
+function verifySignedToken(token) {
+  if (!token || typeof token !== "string" || revokedTokens.has(token)) return false;
+  const parts = token.split(".");
+  if (parts.length !== 2) return false;
+  const [payload, sig] = parts;
+  const expected = crypto.createHmac("sha256", SESSION_SIGNING_KEY).update(payload).digest("base64url");
+  if (!timingSafeEqualStr(sig, expected)) return false;
+  try {
+    const data = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+    return Boolean(data && typeof data.exp === "number" && Date.now() < data.exp);
+  } catch {
+    return false;
+  }
 }
 
 function generateKey(prefix = "GLOBAL") {
@@ -122,6 +184,9 @@ function appendLog(db, entry) {
 }
 
 function parseBody(req) {
+  if (req.body && typeof req.body === "object" && !Buffer.isBuffer(req.body)) {
+    return Promise.resolve(req.body);
+  }
   return new Promise((resolve, reject) => {
     let data = "";
     req.on("data", (chunk) => {
@@ -156,9 +221,7 @@ function securityHeaders(isApi) {
     "Content-Security-Policy":
       "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'",
   };
-  if (isApi) {
-    h["Cache-Control"] = "no-store, no-cache, must-revalidate";
-  }
+  if (isApi) h["Cache-Control"] = "no-store, no-cache, must-revalidate";
   return h;
 }
 
@@ -186,9 +249,7 @@ function getAdminToken(req) {
 
 function requireAdmin(req, res) {
   const token = getAdminToken(req);
-  const sess = token ? adminSessions.get(token) : null;
-  if (!sess || Date.now() > sess.expiresAt) {
-    if (token) adminSessions.delete(token);
+  if (!verifySignedToken(token)) {
     sendJson(res, 401, { ok: false, error: "No autorizado" });
     return false;
   }
@@ -219,17 +280,21 @@ async function handleApi(req, res, urlPath) {
   const isPublicAppApi =
     urlPath === "/api/license/check" ||
     urlPath === "/api/license/heartbeat" ||
-    urlPath === "/api/stats";
+    urlPath === "/api/stats" ||
+    urlPath === "/api/health";
 
   if (req.method === "OPTIONS") {
     return sendJson(res, 200, { ok: true }, isPublicAppApi);
+  }
+
+  if (urlPath === "/api/health" && req.method === "GET") {
+    return sendJson(res, 200, { ok: true, status: "up", storage: UPSTASH_URL ? "upstash" : "local" }, true);
   }
 
   if (!checkRateLimit("global", ip, 120, 60 * 1000)) {
     return sendJson(res, 429, { ok: false, error: "Demasiadas solicitudes" }, isPublicAppApi);
   }
 
-  // --- Validación obligatoria desde el IPA ---
   if (urlPath === "/api/license/check" && req.method === "POST") {
     if (!checkRateLimit("check", ip, 30, 60 * 1000)) {
       return sendJson(res, 429, { ok: false, valid: false, mensaje: "Demasiados intentos, espera 1 minuto." }, true);
@@ -244,37 +309,37 @@ async function handleApi(req, res, urlPath) {
     const iosModel = String(body.iosModel || body.model || "iPhone").replace(/[<>]/g, "").slice(0, 64);
     const iosVersion = String(body.iosVersion || "").replace(/[<>]/g, "").slice(0, 32);
 
-    const db = readDb();
+    const db = await readDb();
     pruneActiveSessions(db);
 
     if (!key || !isValidKeyFormat(key)) {
       appendLog(db, { event: "CHECK", status: "FORMATO_INVALIDO", key: key || "(vacía)", hwid, iosModel, iosVersion, ip });
-      writeDb(db);
+      await writeDb(db);
       return sendJson(res, 403, { ok: false, valid: false, estado: "invalid", mensaje: "No verificar: licencia inválida." }, true);
     }
 
     const lic = db.licenses[key];
     if (!lic) {
       appendLog(db, { event: "CHECK", status: "NO_EXISTE", key, hwid, iosModel, iosVersion, ip });
-      writeDb(db);
+      await writeDb(db);
       return sendJson(res, 403, { ok: false, valid: false, estado: "invalid", mensaje: "No verificar: licencia no encontrada." }, true);
     }
 
     if (lic.banned) {
       appendLog(db, { event: "CHECK", status: "BANEADA", key, hwid, iosModel, iosVersion, ip });
-      writeDb(db);
+      await writeDb(db);
       return sendJson(res, 403, { ok: false, valid: false, estado: "banned", mensaje: "Licencia bloqueada por el administrador." }, true);
     }
 
     if (isExpired(lic)) {
       appendLog(db, { event: "CHECK", status: "EXPIRADA", key, hwid, iosModel, iosVersion, ip });
-      writeDb(db);
+      await writeDb(db);
       return sendJson(res, 403, { ok: false, valid: false, estado: "expired", expira: lic.expiresAt, mensaje: "Licencia expirada." }, true);
     }
 
     if (lic.hwid && hwid && lic.hwid !== hwid) {
       appendLog(db, { event: "CHECK", status: "OTRO_DISPOSITIVO", key, hwid, iosModel, iosVersion, ip });
-      writeDb(db);
+      await writeDb(db);
       return sendJson(res, 403, { ok: false, valid: false, estado: "other_device", mensaje: "Esta licencia ya está vinculada a otro dispositivo." }, true);
     }
 
@@ -289,19 +354,11 @@ async function handleApi(req, res, urlPath) {
     lic.uses = (lic.uses || 0) + 1;
 
     const sessId = hwid || key;
-    db.sessions[sessId] = {
-      id: sessId,
-      key,
-      iosModel,
-      iosVersion,
-      ip,
-      lastSeenMs: Date.now(),
-      lastSeenAt: nowIso,
-    };
+    db.sessions[sessId] = { id: sessId, key, iosModel, iosVersion, ip, lastSeenMs: Date.now(), lastSeenAt: nowIso };
 
     const activeNow = pruneActiveSessions(db);
     appendLog(db, { event: "LOGIN", status: "VALIDA", key, hwid: lic.hwid || hwid, iosModel, iosVersion, ip });
-    writeDb(db);
+    await writeDb(db);
 
     return sendJson(res, 200, {
       ok: true,
@@ -315,7 +372,6 @@ async function handleApi(req, res, urlPath) {
     }, true);
   }
 
-  // --- Heartbeat ---
   if (urlPath === "/api/license/heartbeat" && req.method === "POST") {
     const body = await parseBody(req);
     const key = sanitizeKey(body.key);
@@ -323,7 +379,7 @@ async function handleApi(req, res, urlPath) {
     const iosModel = String(body.iosModel || "iPhone").replace(/[<>]/g, "").slice(0, 64);
     const iosVersion = String(body.iosVersion || "").replace(/[<>]/g, "").slice(0, 32);
 
-    const db = readDb();
+    const db = await readDb();
     const lic = db.licenses[key];
     if (!lic || lic.banned || isExpired(lic) || (lic.hwid && hwid && lic.hwid !== hwid)) {
       return sendJson(res, 403, { ok: false, active: false }, true);
@@ -331,25 +387,16 @@ async function handleApi(req, res, urlPath) {
 
     const nowIso = new Date().toISOString();
     const sessId = hwid || key;
-    db.sessions[sessId] = {
-      id: sessId,
-      key,
-      iosModel,
-      iosVersion,
-      ip,
-      lastSeenMs: Date.now(),
-      lastSeenAt: nowIso,
-    };
+    db.sessions[sessId] = { id: sessId, key, iosModel, iosVersion, ip, lastSeenMs: Date.now(), lastSeenAt: nowIso };
     const active = pruneActiveSessions(db);
-    writeDb(db);
+    await writeDb(db);
     return sendJson(res, 200, { ok: true, active: true, activeUsers: active.length, serverTime: nowIso }, true);
   }
 
-  // --- Stats públicas resumidas para la app (sin exponer claves ni IPs) ---
   if (urlPath === "/api/stats" && req.method === "GET") {
-    const db = readDb();
+    const db = await readDb();
     const active = pruneActiveSessions(db);
-    writeDb(db);
+    await writeDb(db);
     return sendJson(res, 200, {
       ok: true,
       appName: "Global External",
@@ -364,7 +411,6 @@ async function handleApi(req, res, urlPath) {
     }, true);
   }
 
-  // --- Admin Login con protección brute-force ---
   if (urlPath === "/api/admin/login" && req.method === "POST") {
     const now = Date.now();
     const rec = loginAttempts.get(ip) || { count: 0, resetAt: now + 15 * 60 * 1000, blockedUntil: 0 };
@@ -379,21 +425,16 @@ async function handleApi(req, res, urlPath) {
     const body = await parseBody(req);
     if (!timingSafeEqualStr(String(body.password || ""), ADMIN_PASSWORD)) {
       rec.count++;
-      if (rec.count >= 5) {
-        rec.blockedUntil = now + 15 * 60 * 1000;
-      }
+      if (rec.count >= 5) rec.blockedUntil = now + 15 * 60 * 1000;
       loginAttempts.set(ip, rec);
-
-      const db = readDb();
+      const db = await readDb();
       appendLog(db, { event: "ADMIN_FAIL", status: "RECHAZADO", key: "-", iosModel: "Web", iosVersion: "-", ip });
-      writeDb(db);
+      await writeDb(db);
       return sendJson(res, 401, { ok: false, error: "Contraseña incorrecta" });
     }
 
     loginAttempts.delete(ip);
-    const token = crypto.randomBytes(32).toString("hex");
-    adminSessions.set(token, { createdAt: now, expiresAt: now + SESSION_TTL_MS, ip });
-
+    const token = createSignedToken();
     const isHttps = req.headers["x-forwarded-proto"] === "https";
     const secureFlag = isHttps ? "; Secure" : "";
     res.setHeader("Set-Cookie", `ge_admin=${encodeURIComponent(token)}; HttpOnly; Path=/; SameSite=Strict${secureFlag}`);
@@ -402,16 +443,16 @@ async function handleApi(req, res, urlPath) {
 
   if (urlPath === "/api/admin/logout" && req.method === "POST") {
     const token = getAdminToken(req);
-    if (token) adminSessions.delete(token);
+    if (token) revokedTokens.add(token);
     res.setHeader("Set-Cookie", "ge_admin=; HttpOnly; Path=/; Max-Age=0; SameSite=Strict");
     return sendJson(res, 200, { ok: true });
   }
 
   if (urlPath === "/api/admin/dashboard" && req.method === "GET") {
     if (!requireAdmin(req, res)) return;
-    const db = readDb();
+    const db = await readDb();
     const active = pruneActiveSessions(db);
-    writeDb(db);
+    await writeDb(db);
     const list = Object.values(db.licenses).sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
     return sendJson(res, 200, {
       ok: true,
@@ -431,7 +472,7 @@ async function handleApi(req, res, urlPath) {
     const note = String(body.note || "").replace(/[<>]/g, "").slice(0, 100);
     const customKey = sanitizeKey(body.customKey || "");
 
-    const db = readDb();
+    const db = await readDb();
     const created = [];
     const expiresAt = days > 0 ? new Date(Date.now() + days * 86400 * 1000).toISOString() : "permanente";
 
@@ -468,7 +509,7 @@ async function handleApi(req, res, urlPath) {
       key: created.map((c) => c.key).join(", ").slice(0, 120),
       iosModel: "Admin Web", iosVersion: `${created.length} key(s)`, ip,
     });
-    writeDb(db);
+    await writeDb(db);
     return sendJson(res, 200, { ok: true, created });
   }
 
@@ -476,7 +517,7 @@ async function handleApi(req, res, urlPath) {
     if (!requireAdmin(req, res)) return;
     const body = await parseBody(req);
     const key = sanitizeKey(body.key);
-    const db = readDb();
+    const db = await readDb();
     const lic = db.licenses[key];
     if (!lic) return sendJson(res, 404, { ok: false, error: "No encontrada" });
 
@@ -485,7 +526,7 @@ async function handleApi(req, res, urlPath) {
     lic.iosModel = null;
     lic.iosVersion = null;
     appendLog(db, { event: "ADMIN_RESET", status: "RESET", key, iosModel: "Admin Web", iosVersion: "-", ip });
-    writeDb(db);
+    await writeDb(db);
     return sendJson(res, 200, { ok: true, license: lic });
   }
 
@@ -493,14 +534,14 @@ async function handleApi(req, res, urlPath) {
     if (!requireAdmin(req, res)) return;
     const body = await parseBody(req);
     const key = sanitizeKey(body.key);
-    const db = readDb();
+    const db = await readDb();
     const lic = db.licenses[key];
     if (!lic) return sendJson(res, 404, { ok: false, error: "No encontrada" });
 
     lic.banned = !lic.banned;
     if (lic.banned && lic.hwid && db.sessions[lic.hwid]) delete db.sessions[lic.hwid];
     appendLog(db, { event: "ADMIN_BAN", status: lic.banned ? "BANEADA" : "DESBANEADA", key, iosModel: "Admin Web", iosVersion: "-", ip });
-    writeDb(db);
+    await writeDb(db);
     return sendJson(res, 200, { ok: true, license: lic });
   }
 
@@ -508,14 +549,14 @@ async function handleApi(req, res, urlPath) {
     if (!requireAdmin(req, res)) return;
     const body = await parseBody(req);
     const key = sanitizeKey(body.key);
-    const db = readDb();
+    const db = await readDb();
     const lic = db.licenses[key];
     if (!lic) return sendJson(res, 404, { ok: false, error: "No encontrada" });
 
     if (lic.hwid && db.sessions[lic.hwid]) delete db.sessions[lic.hwid];
     delete db.licenses[key];
     appendLog(db, { event: "ADMIN_DELETE", status: "ELIMINADA", key, iosModel: "Admin Web", iosVersion: "-", ip });
-    writeDb(db);
+    await writeDb(db);
     return sendJson(res, 200, { ok: true });
   }
 
@@ -523,7 +564,7 @@ async function handleApi(req, res, urlPath) {
     if (!requireAdmin(req, res)) return;
     const body = await parseBody(req);
     const includeExpired = Boolean(body.includeExpired);
-    const db = readDb();
+    const db = await readDb();
     let removed = 0;
 
     for (const [k, lic] of Object.entries(db.licenses)) {
@@ -537,7 +578,7 @@ async function handleApi(req, res, urlPath) {
     }
 
     appendLog(db, { event: "ADMIN_PURGE_USED", status: `BORRADAS_${removed}`, key: `${removed} licencia(s)`, iosModel: "Admin Web", iosVersion: "-", ip });
-    writeDb(db);
+    await writeDb(db);
     return sendJson(res, 200, { ok: true, removed });
   }
 
@@ -570,7 +611,7 @@ function serveStatic(res, urlPath) {
   fs.createReadStream(full).pipe(res);
 }
 
-const server = http.createServer(async (req, res) => {
+async function requestHandler(req, res) {
   try {
     const u = new URL(req.url, `http://${req.headers.host || "localhost"}`);
     if (u.pathname.startsWith("/api/")) {
@@ -581,7 +622,9 @@ const server = http.createServer(async (req, res) => {
   } catch (err) {
     sendJson(res, 500, { ok: false, error: err.message || "Error interno" });
   }
-});
+}
+
+const server = http.createServer(requestHandler);
 
 if (require.main === module) {
   ensureDb();
@@ -590,4 +633,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { server, readDb, writeDb };
+module.exports = { server, requestHandler, readDb, writeDb };
