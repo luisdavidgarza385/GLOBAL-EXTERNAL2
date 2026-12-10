@@ -293,7 +293,7 @@ static BOOL GEVerifyBundleIntegrity(void) {
 
     BOOL ok = [json[@"ok"] boolValue] && [json[@"valid"] boolValue];
     NSString *msg = json[@"mensaje"] ?: json[@"message"] ?: @"";
-    NSString *estado = [json[@"estado"] ?: @"" lowercaseString];
+    NSString *estado = [(json[@"estado"] ?: @"") lowercaseString];
 
     if ([estado isEqualToString:@"banned"]) {
         return [SHLicResult result:SHLicStatusBanned message:(msg.length ? msg : @"Licencia bloqueada.") expires:nil];

@@ -14,11 +14,15 @@ jobs:
       - name: Compile SHLic.dylib (arm64 iOS)
         run: |
           SDK=$(xcrun --sdk iphoneos --show-sdk-path)
-          xcrun --sdk iphoneos clang -arch arm64 -isysroot "$SDK" -miphoneos-version-min=15.0 \
+          if ! xcrun --sdk iphoneos clang -arch arm64 -isysroot "$SDK" -miphoneos-version-min=15.0 \
             -dynamiclib -fobjc-arc -install_name @executable_path/SHLic.dylib \
             -framework Foundation -framework UIKit -framework QuartzCore -framework ImageIO \
-            proyecto/SHLic/SHLic.m -o SHLic.dylib 2>&1 | tee clang_build.log
-          test -f SHLic.dylib
+            proyecto/SHLic/SHLic.m -o SHLic.dylib > clang_build.log 2>&1; then
+            cat clang_build.log
+            ERR_MSG=$(head -n 20 clang_build.log | tr '\n' ' ')
+            echo "::error::Clang failed: $ERR_MSG"
+            exit 1
+          fi
 
       - name: Patch base IPA and inject compiled SHLic.dylib + assets
         run: |
