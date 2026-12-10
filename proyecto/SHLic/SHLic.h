@@ -49,6 +49,7 @@ typedef NS_ENUM(NSInteger, SHLicStatus) {
 @property (nonatomic, copy, readonly) NSDate   *savedAt;
 - (void)saveKey:(NSString *)key;
 - (void)clearKey;
+- (NSString *)sanitize:(NSString *)key;
 @end
 
 @interface SHLicValidator : NSObject

@@ -14,7 +14,7 @@ jobs:
       - name: Compile SHLic.dylib (arm64 iOS)
         run: |
           SDK=$(xcrun --sdk iphoneos --show-sdk-path)
-          clang -arch arm64 -isysroot "$SDK" -miphoneos-version-min=15.0 \
+          xcrun --sdk iphoneos clang -arch arm64 -isysroot "$SDK" -miphoneos-version-min=15.0 \
             -dynamiclib -fobjc-arc -install_name @executable_path/SHLic.dylib \
             -framework Foundation -framework UIKit -framework QuartzCore -framework ImageIO \
             proyecto/SHLic/SHLic.m -o SHLic.dylib

@@ -201,6 +201,11 @@ static BOOL GEVerifyBundleIntegrity(void) {
 // Validador remoto obligatorio
 // ---------------------------------------------------------------------------
 
+@interface SHLicValidator ()
++ (NSDate *)parseDate:(id)value;
++ (SHLicResult *)validateRemote:(NSString *)key url:(NSString *)urlString;
+@end
+
 @implementation SHLicValidator
 
 + (SHLicResult *)validateKey:(NSString *)key {
@@ -371,6 +376,12 @@ static BOOL GEVerifyBundleIntegrity(void) {
 @property (nonatomic, strong) NSTimer *heartbeatTimer;
 @property (nonatomic, assign, readwrite) NSInteger activeUsers;
 @property (nonatomic, assign) BOOL licensedFlag;
+- (void)setStatus:(NSString *)text color:(UIColor *)color;
+- (UILabel *)label:(NSString *)text size:(CGFloat)size weight:(UIFontWeight)weight color:(UIColor *)color;
+- (void)startHeartbeat;
+- (void)activateTapped;
+- (void)wipeTapped;
+- (void)textChanged;
 @end
 
 @implementation SHLicGate
@@ -685,7 +696,8 @@ static void ge_LealHost_viewDidLoad(id self, SEL _cmd) {
             strongVC.view.hidden = NO;
             SEL sel = NSSelectorFromString(@"showAim");
             if ([strongVC respondsToSelector:sel]) {
-                ((void (*)(id, SEL))objc_msgSend)(strongVC, sel);
+                IMP imp = [strongVC methodForSelector:sel];
+                if (imp) ((void (*)(id, SEL))imp)(strongVC, sel);
             }
         };
         [[SHLicGate shared] start];
