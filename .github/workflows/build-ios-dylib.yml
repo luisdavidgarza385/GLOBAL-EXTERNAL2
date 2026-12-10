@@ -1,9 +1,22 @@
-name: Build Global External IPA
+name: Build Global External IPA (v5 · inyección verificada)
+
+# v5: antes de compilar solo se "suponía" que el .ipa cargaba SHLic.dylib.
+#      Ahora el workflow AUDITA el binario, INYECTA el LC_LOAD_DYLIB si falta,
+#      RE-FIRMA y falla el build si el dylib no quedó enlazado.
+#      Si el paso "AUDIT" falla, el .ipa que subas NO va a mostrar el login.
 
 on:
   push:
     branches: [ main ]
   workflow_dispatch:
+    inputs:
+      base_ipa:
+        description: "Nombre del .ipa base dentro de IPA_ORIGINAL/"
+        required: false
+        default: "STAR_HACKS_v4.ipa"
+
+env:
+  APP_NAME: "3106"
 
 jobs:
   build-ios:
@@ -11,38 +24,89 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Compile SHLic.dylib (arm64 iOS)
+      - name: Entorno
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path
+          python3 -V
+          pip3 install --quiet macholib pyelftools || true
+
+      - name: 1 · Compilar SHLic.dylib (arm64 iOS)
         run: |
           SDK=$(xcrun --sdk iphoneos --show-sdk-path)
-          if ! xcrun --sdk iphoneos clang -arch arm64 -isysroot "$SDK" -miphoneos-version-min=16.0 \
-            -dynamiclib -fobjc-arc -install_name @executable_path/SHLic.dylib \
-            -framework Foundation -framework UIKit -framework QuartzCore -framework CoreGraphics -framework ImageIO \
-            proyecto/SHLic/SHLic.m -o SHLic.dylib > clang_build.log 2>&1; then
-            cat clang_build.log
-            ERR_MSG=$(head -n 20 clang_build.log | tr '\n' ' ')
-            echo "::error::Clang failed: $ERR_MSG"
-            exit 1
-          fi
+          set -o pipefail
+          xcrun --sdk iphoneos clang \
+            -arch arm64 \
+            -isysroot "$SDK" \
+            -miphoneos-version-min=16.0 \
+            -dynamiclib -fobjc-arc -O2 \
+            -install_name @executable_path/SHLic.dylib \
+            -framework Foundation -framework UIKit -framework QuartzCore \
+            -framework CoreGraphics -framework ImageIO \
+            proyecto/SHLic/SHLic.m -o SHLic.dylib 2>&1 | tee clang_build.log
+          echo "--- arquitectura del dylib ---"
+          lipo -info SHLic.dylib
+          otool -l SHLic.dylib | grep -A4 -E "LC_BUILD_VERSION|LC_VERSION_MIN" || true
           codesign --force --sign - SHLic.dylib
           otool -L SHLic.dylib
 
-      - name: Patch base IPA and inject compiled SHLic.dylib + assets
+      - name: 2 · Parchear IPA base (Info.plist + assets + strings)
         run: |
           python3 parche/update_global_external.py \
-            --src IPA_ORIGINAL/STAR_HACKS_v4.ipa \
-            --dst IPA_LISTO/Global_External_v4_COMPILADO.ipa \
+            --src "IPA_ORIGINAL/${{ github.event.inputs.base_ipa || 'STAR_HACKS_v4.ipa' }}" \
+            --dst IPA_LISTO/Global_External_v5_COMPILADO.ipa \
             --logo proyecto/assets/GlobalLogo.png \
             --bg proyecto/assets/GlobalBg.gif
-          mkdir -p _unpack
-          unzip -q IPA_LISTO/Global_External_v4_COMPILADO.ipa -d _unpack
-          cp SHLic.dylib _unpack/Payload/3106.app/SHLic.dylib
-          chmod 755 _unpack/Payload/3106.app/SHLic.dylib
-          sips -s format jpeg proyecto/assets/GlobalBg.gif --out _unpack/Payload/3106.app/SicksBills.jpg
-          rm -f IPA_LISTO/Global_External_v4_COMPILADO.ipa
-          (cd _unpack && zip -qr ../IPA_LISTO/Global_External_v4_COMPILADO.ipa Payload)
+          rm -rf _unpack && mkdir -p _unpack
+          unzip -q IPA_LISTO/Global_External_v5_COMPILADO.ipa -d _unpack
+          APP=_unpack/Payload/${APP_NAME}.app
+          echo "--- contenido de la .app ---"
+          ls -la "$APP" | head -40
 
-      - name: Upload compiled IPA artifact
-        uses: actions/upload-artifact@v4
+      - name: 3 · Copiar dylib + assets dentro del bundle
+        run: |
+          APP=_unpack/Payload/${APP_NAME}.app
+          cp SHLic.dylib "$APP/SHLic.dylib"
+          chmod 755 "$APP/SHLic.dylib"
+          sips -s format jpeg proyecto/assets/GlobalBg.gif --out "$APP/SicksBills.jpg"
+          cp proyecto/assets/GlobalBg.gif "$APP/GlobalBg.gif"
+          cp proyecto/assets/GlobalLogo.png "$APP/GlobalLogo.png"
+          lipo -info "$APP/SHLic.dylib"
+
+      - name: 4 · AUDITAR e INYECTAR LC_LOAD_DYLIB si falta
+        run: |
+          APP=_unpack/Payload/${APP_NAME}.app
+          python3 tools/verify_inject.py --app "$APP" --inject | tee audit.txt
+          grep -q "AUDIT_OK" audit.txt || { echo "::error::El binario no quedó enlazado a SHLic.dylib (ver audit.txt)"; exit 1; }
+          echo "--- LC_LOAD_DYLIB finales ---"
+          otool -L "$APP/${APP_NAME}" | grep -E "SHLic|LealAIM" || true
+
+      - name: 5 · Re-firmar (necesario: se tocó el binario principal)
+        run: |
+          APP=_unpack/Payload/${APP_NAME}.app
+          ENT="proyecto/entitlements.plist"
+          if [ -f "$ENT" ]; then
+            codesign --force --deep --sign - --entitlements "$ENT" "$APP"
+          else
+            codesign --force --deep --sign - "$APP"
+          fi
+          codesign -dv "$APP" 2>&1 | head -10 || true
+
+      - name: 6 · Re-empaquetar (ditto conserva permisos y symlinks)
+        run: |
+          rm -f IPA_LISTO/Global_External_v5_COMPILADO.ipa
+          mkdir -p IPA_LISTO
+          (cd _unpack && ditto -c -k --sequesterRsrc --keepParent Payload ../IPA_LISTO/Global_External_v5_COMPILADO.ipa)
+          ls -lh IPA_LISTO/
+
+      - name: 7 · Auditoría final del IPA entregable
+        run: |
+          python3 tools/verify_inject.py --ipa IPA_LISTO/Global_External_v5_COMPILADO.ipa | tee audit_final.txt
+          grep -q "AUDIT_OK" audit_final.txt || { echo "::error::El IPA final NO pasó la auditoría"; exit 1; }
+          shasum -a 256 IPA_LISTO/Global_External_v5_COMPILADO.ipa
+
+      - uses: actions/upload-artifact@v4
         with:
-          name: Global_External_v4_COMPILADO
-          path: IPA_LISTO/Global_External_v4_COMPILADO.ipa
+          name: Global_External_v5_COMPILADO
+          path: IPA_LISTO/Global_External_v5_COMPILADO.ipa
+          if-no-files-found: error
