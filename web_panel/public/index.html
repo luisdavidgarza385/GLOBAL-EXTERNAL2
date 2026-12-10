@@ -6,158 +6,717 @@
   <title>Global External · Panel de Licencias</title>
   <style>
     :root {
-      --bg: #050d1a;
-      --card: rgba(10, 24, 46, 0.90);
-      --border: rgba(0, 180, 255, 0.25);
-      --blue: #00b4ff;
+      --bg: #030915;
+      --bg-2: #061329;
+      --card: rgba(8, 20, 42, 0.78);
+      --card-solid: #091730;
+      --card-hover: rgba(12, 30, 62, 0.88);
+      --border: rgba(56, 216, 255, 0.18);
+      --border-strong: rgba(56, 216, 255, 0.45);
+      --blue: #009dff;
       --cyan: #38e8ff;
-      --text: #eaf6ff;
-      --muted: #8cb2d4;
+      --cyan-soft: rgba(56, 232, 255, 0.14);
+      --text: #eef7ff;
+      --muted: #8cb2d6;
       --danger: #ff4d6d;
       --warn: #ffb703;
       --ok: #2ee59d;
+      --shadow: 0 18px 45px rgba(0, 8, 24, 0.65), 0 0 32px rgba(0, 170, 255, 0.08);
     }
-    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-    body {
+
+    * {
+      box-sizing: border-box;
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    html, body {
       margin: 0;
+      padding: 0;
       min-height: 100vh;
       color: var(--text);
+      background-color: var(--bg);
+    }
+
+    body {
       background:
-        linear-gradient(180deg, rgba(5, 13, 26, 0.80), rgba(5, 13, 26, 0.94)),
-        url("/assets/GlobalBg.gif") center / cover fixed no-repeat,
-        var(--bg);
+        radial-gradient(circle at 15% 15%, rgba(0, 162, 255, 0.22), transparent 42%),
+        radial-gradient(circle at 85% 18%, rgba(56, 232, 255, 0.16), transparent 38%),
+        radial-gradient(circle at 50% 90%, rgba(0, 102, 255, 0.18), transparent 48%),
+        linear-gradient(180deg, rgba(3, 9, 21, 0.80), rgba(3, 8, 19, 0.94)),
+        url("/assets/GlobalBg.gif") center / cover fixed no-repeat;
+      -webkit-font-smoothing: antialiased;
     }
-    .wrap { max-width: 1280px; margin: 0 auto; padding: 20px 16px 48px; }
+
+    .hidden { display: none !important; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .scroll-x { overflow-x: auto; }
+
+    @keyframes pulseDot {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.35); opacity: 0.65; }
+    }
+
+    @keyframes floatGlow {
+      0%, 100% { box-shadow: 0 0 24px rgba(0, 180, 255, 0.42), 0 0 60px rgba(56, 232, 255, 0.16); }
+      50% { box-shadow: 0 0 34px rgba(56, 232, 255, 0.68), 0 0 75px rgba(0, 157, 255, 0.28); }
+    }
+
+    /* ---------- LOGIN ---------- */
+    .login-shell {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px 16px;
+    }
+
+    .login-box {
+      width: 100%;
+      max-width: 410px;
+      background: linear-gradient(165deg, rgba(10, 26, 54, 0.88), rgba(5, 13, 29, 0.94));
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border: 1px solid var(--border-strong);
+      border-radius: 24px;
+      padding: 34px 28px 28px;
+      text-align: center;
+      box-shadow: 0 24px 65px rgba(0, 6, 20, 0.8), 0 0 40px rgba(0, 175, 255, 0.16);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .login-box::before {
+      content: "";
+      position: absolute;
+      inset: 0 0 auto 0;
+      height: 3px;
+      background: linear-gradient(90deg, transparent, var(--cyan), var(--blue), transparent);
+    }
+
+    .logo-ring {
+      width: 88px;
+      height: 88px;
+      margin: 0 auto 16px;
+      padding: 4px;
+      border-radius: 24px;
+      background: linear-gradient(135deg, var(--cyan), #005eff);
+      animation: floatGlow 3.2s ease-in-out infinite;
+    }
+
+    .logo-ring img {
+      width: 100%;
+      height: 100%;
+      border-radius: 20px;
+      object-fit: cover;
+      display: block;
+      background: #040c1c;
+    }
+
+    .brand-title {
+      margin: 0;
+      font-size: 24px;
+      font-weight: 800;
+      letter-spacing: 0.8px;
+      background: linear-gradient(90deg, #ffffff 10%, var(--cyan) 90%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    .brand-sub {
+      margin: 6px 0 0;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .login-form {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      margin-top: 22px;
+      text-align: left;
+    }
+
+    .wa-link-login {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      margin-top: 6px;
+      padding: 10px 14px;
+      border-radius: 12px;
+      background: rgba(0, 180, 255, 0.08);
+      border: 1px solid rgba(56, 232, 255, 0.22);
+      color: var(--cyan);
+      font-size: 13px;
+      font-weight: 600;
+      text-decoration: none;
+      transition: all 0.2s ease;
+    }
+
+    .wa-link-login:hover {
+      background: rgba(0, 180, 255, 0.18);
+      border-color: var(--cyan);
+      transform: translateY(-1px);
+    }
+
+    /* ---------- APP SHELL ---------- */
+    .wrap {
+      max-width: 1340px;
+      margin: 0 auto;
+      padding: 20px 18px 56px;
+    }
+
     header {
-      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
-      padding: 16px 20px; border-radius: 16px; background: var(--card); border: 1px solid var(--border);
-      box-shadow: 0 0 28px rgba(0, 180, 255, 0.12);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 16px 22px;
+      border-radius: 20px;
+      background: linear-gradient(135deg, rgba(10, 25, 52, 0.86), rgba(6, 15, 34, 0.90));
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow);
     }
-    .brand h1 { margin: 0; font-size: 21px; letter-spacing: 0.5px; color: var(--cyan); }
-    .brand p { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+
+    .brand-row {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .header-logo {
+      width: 50px;
+      height: 50px;
+      border-radius: 14px;
+      padding: 2px;
+      background: linear-gradient(135deg, var(--cyan), #0062ff);
+      box-shadow: 0 0 18px rgba(0, 180, 255, 0.35);
+      flex-shrink: 0;
+    }
+
+    .header-logo img {
+      width: 100%;
+      height: 100%;
+      border-radius: 12px;
+      object-fit: cover;
+      display: block;
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 800;
+      letter-spacing: 0.7px;
+      background: linear-gradient(90deg, #ffffff, var(--cyan));
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    .brand p {
+      margin: 3px 0 0;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .header-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
     .badge-live {
-      display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px;
-      border-radius: 999px; background: rgba(0, 180, 255, 0.12); border: 1px solid var(--blue);
-      font-weight: 600; font-size: 13px; color: var(--cyan);
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 9px 15px;
+      border-radius: 999px;
+      background: rgba(0, 180, 255, 0.12);
+      border: 1px solid rgba(56, 232, 255, 0.40);
+      font-weight: 600;
+      font-size: 13px;
+      color: var(--cyan);
+      box-shadow: inset 0 0 14px rgba(0, 180, 255, 0.12);
     }
-    .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 10px var(--ok); }
+
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--ok);
+      box-shadow: 0 0 12px var(--ok);
+      animation: pulseDot 2s ease-in-out infinite;
+    }
+
     .layout {
       display: grid;
-      grid-template-columns: 235px 1fr;
-      gap: 16px;
-      margin-top: 16px;
+      grid-template-columns: 250px 1fr;
+      gap: 18px;
+      margin-top: 18px;
       align-items: start;
     }
-    @media (max-width: 860px) {
+
+    @media (max-width: 900px) {
       .layout { grid-template-columns: 1fr; }
+      .sidebar { position: static !important; flex-direction: row !important; flex-wrap: wrap; }
+      .nav-btn { width: auto !important; flex: 1 1 160px; }
     }
+
     .sidebar {
       background: var(--card);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
       border: 1px solid var(--border);
-      border-radius: 16px;
+      border-radius: 20px;
       padding: 14px;
       display: flex;
       flex-direction: column;
       gap: 8px;
       position: sticky;
-      top: 16px;
+      top: 18px;
+      box-shadow: var(--shadow);
     }
+
+    .nav-section-lbl {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.9px;
+      color: var(--muted);
+      padding: 4px 10px 2px;
+    }
+
     .nav-btn {
       width: 100%;
       text-align: left;
       display: flex;
       align-items: center;
       justify-content: space-between;
+      gap: 10px;
       padding: 12px 14px;
-      border-radius: 11px;
-      background: rgba(255, 255, 255, 0.04);
+      border-radius: 13px;
+      background: rgba(255, 255, 255, 0.03);
       border: 1px solid transparent;
-      color: var(--text);
+      color: #cfe6fc;
       font-size: 14px;
       font-weight: 600;
       cursor: pointer;
+      transition: all 0.18s ease;
     }
-    .nav-btn:hover { background: rgba(0, 180, 255, 0.12); border-color: rgba(0, 180, 255, 0.35); }
+
+    .nav-btn-left {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .nav-btn svg {
+      width: 17px;
+      height: 17px;
+      flex-shrink: 0;
+      opacity: 0.85;
+    }
+
+    .nav-btn:hover {
+      background: rgba(0, 180, 255, 0.11);
+      border-color: rgba(56, 232, 255, 0.30);
+      color: #ffffff;
+    }
+
     .nav-btn.active {
-      background: linear-gradient(135deg, rgba(0, 150, 255, 0.30), rgba(0, 212, 255, 0.18));
+      background: linear-gradient(135deg, rgba(0, 150, 255, 0.28), rgba(56, 232, 255, 0.14));
       border-color: var(--cyan);
-      color: var(--cyan);
+      color: #ffffff;
+      box-shadow: 0 0 20px rgba(0, 180, 255, 0.18);
     }
+
+    .nav-btn.active svg { color: var(--cyan); opacity: 1; }
+
     .nav-count {
       font-size: 11px;
-      padding: 2px 8px;
+      font-weight: 700;
+      padding: 2px 9px;
       border-radius: 999px;
-      background: rgba(0, 180, 255, 0.18);
+      background: rgba(56, 232, 255, 0.18);
       color: var(--cyan);
+      border: 1px solid rgba(56, 232, 255, 0.25);
     }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; margin-bottom: 14px; }
-    .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px; }
-    .kpi .lbl { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.7px; }
-    .kpi .val { font-size: 26px; font-weight: 700; margin-top: 5px; color: var(--cyan); }
-    .panel { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 18px; margin-bottom: 16px; }
-    .panel h2 { margin: 0 0 14px; font-size: 16px; color: var(--cyan); }
+
+    /* ---------- KPIS ---------- */
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+      gap: 14px;
+      margin-bottom: 16px;
+    }
+
+    .kpi {
+      background: linear-gradient(160deg, rgba(10, 26, 54, 0.86), rgba(6, 16, 35, 0.90));
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 16px 18px;
+      position: relative;
+      overflow: hidden;
+      box-shadow: var(--shadow);
+      transition: transform 0.2s ease, border-color 0.2s ease;
+    }
+
+    .kpi:hover {
+      transform: translateY(-2px);
+      border-color: var(--border-strong);
+    }
+
+    .kpi::after {
+      content: "";
+      position: absolute;
+      inset: 0 0 auto 0;
+      height: 2px;
+      background: linear-gradient(90deg, var(--blue), var(--cyan), transparent);
+      opacity: 0.75;
+    }
+
+    .kpi .lbl {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+    }
+
+    .kpi .val {
+      font-size: 28px;
+      font-weight: 800;
+      margin-top: 6px;
+      color: #ffffff;
+      font-variant-numeric: tabular-nums;
+      text-shadow: 0 0 18px rgba(56, 232, 255, 0.35);
+    }
+
+    /* ---------- PANELS & FORMS ---------- */
+    .panel {
+      background: var(--card);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 22px;
+      margin-bottom: 18px;
+      box-shadow: var(--shadow);
+    }
+
+    .panel-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 16px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid rgba(56, 232, 255, 0.12);
+    }
+
+    .panel h2 {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 700;
+      color: var(--cyan);
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+
+    .panel-sub {
+      margin: 0 0 14px;
+      font-size: 13px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+
     .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+      gap: 12px;
+      align-items: end;
+    }
+
+    .field-lbl {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+      display: block;
+      margin-bottom: 6px;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+    }
+
     input, select {
-      background: rgba(4, 12, 26, 0.92); color: var(--text); border: 1px solid var(--border);
-      border-radius: 10px; padding: 10px 12px; font-size: 14px; outline: none;
+      width: 100%;
+      background: rgba(4, 11, 24, 0.90);
+      color: var(--text);
+      border: 1px solid rgba(56, 216, 255, 0.22);
+      border-radius: 12px;
+      padding: 11px 13px;
+      font-size: 14px;
+      outline: none;
+      transition: border-color 0.2s ease, box-shadow 0.2s ease;
     }
-    input:focus, select:focus { border-color: var(--cyan); }
-    button { border: 0; border-radius: 10px; padding: 10px 15px; font-weight: 600; font-size: 13px; cursor: pointer; }
-    .btn-primary { background: linear-gradient(135deg, #0096ff, #00d4ff); color: #02101f; }
-    .btn-warn { background: rgba(255, 183, 3, 0.16); color: var(--warn); border: 1px solid rgba(255, 183, 3, 0.4); }
-    .btn-danger { background: rgba(255, 77, 109, 0.16); color: var(--danger); border: 1px solid rgba(255, 77, 109, 0.45); }
-    .btn-danger-solid { background: linear-gradient(135deg, #ff3358, #c9184a); color: #fff; }
-    .btn-ghost { background: rgba(255, 255, 255, 0.06); color: var(--text); border: 1px solid var(--border); }
-    .btn-chip { padding: 6px 10px; font-size: 12px; border-radius: 8px; background: rgba(0, 180, 255, 0.12); color: var(--cyan); border: 1px solid rgba(0, 180, 255, 0.28); }
+
+    input::placeholder { color: rgba(140, 178, 214, 0.55); }
+
+    input:focus, select:focus {
+      border-color: var(--cyan);
+      box-shadow: 0 0 0 3px rgba(56, 232, 255, 0.14);
+    }
+
+    button {
+      border: 0;
+      border-radius: 12px;
+      padding: 11px 16px;
+      font-weight: 600;
+      font-size: 13px;
+      cursor: pointer;
+      transition: all 0.18s ease;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+
+    button:active { transform: scale(0.98); }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #008cff, #2ee6ff);
+      color: #021121;
+      font-weight: 700;
+      box-shadow: 0 6px 20px rgba(0, 170, 255, 0.30);
+    }
+
+    .btn-primary:hover {
+      filter: brightness(1.08);
+      box-shadow: 0 8px 26px rgba(56, 232, 255, 0.44);
+      transform: translateY(-1px);
+    }
+
+    .btn-warn {
+      background: rgba(255, 183, 3, 0.14);
+      color: var(--warn);
+      border: 1px solid rgba(255, 183, 3, 0.38);
+    }
+    .btn-warn:hover { background: rgba(255, 183, 3, 0.24); }
+
+    .btn-danger {
+      background: rgba(255, 77, 109, 0.14);
+      color: #ff758f;
+      border: 1px solid rgba(255, 77, 109, 0.40);
+    }
+    .btn-danger:hover { background: rgba(255, 77, 109, 0.26); color: #fff; }
+
+    .btn-danger-solid {
+      background: linear-gradient(135deg, #ff3358, #b5173e);
+      color: #fff;
+      box-shadow: 0 6px 18px rgba(255, 51, 88, 0.28);
+    }
+    .btn-danger-solid:hover { filter: brightness(1.1); transform: translateY(-1px); }
+
+    .btn-ghost {
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text);
+      border: 1px solid rgba(56, 216, 255, 0.22);
+    }
+    .btn-ghost:hover {
+      background: rgba(0, 180, 255, 0.14);
+      border-color: var(--cyan);
+    }
+
+    .btn-chip {
+      padding: 6px 11px;
+      font-size: 12px;
+      border-radius: 999px;
+      background: rgba(0, 180, 255, 0.10);
+      color: var(--cyan);
+      border: 1px solid rgba(56, 232, 255, 0.26);
+    }
+    .btn-chip:hover {
+      background: rgba(0, 180, 255, 0.24);
+      border-color: var(--cyan);
+    }
+
     .search-box {
-      display: flex; align-items: center; gap: 8px; flex: 1; min-width: 260px; max-width: 460px;
-      background: rgba(4, 12, 26, 0.92); border: 1px solid var(--blue); border-radius: 12px; padding: 4px 10px;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      flex: 1;
+      min-width: 260px;
+      max-width: 480px;
+      background: rgba(4, 11, 24, 0.94);
+      border: 1px solid var(--border-strong);
+      border-radius: 13px;
+      padding: 4px 12px;
+      box-shadow: inset 0 0 12px rgba(0, 180, 255, 0.08);
     }
+
+    .search-box:focus-within {
+      border-color: var(--cyan);
+      box-shadow: 0 0 0 3px rgba(56, 232, 255, 0.15);
+    }
+
     .search-box input {
-      border: 0; background: transparent; padding: 7px 4px; width: 100%; font-size: 14px;
+      border: 0;
+      background: transparent;
+      padding: 7px 2px;
+      box-shadow: none !important;
     }
-    .search-icon { font-size: 16px; color: var(--cyan); user-select: none; }
-    table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px; }
-    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid rgba(0, 180, 255, 0.12); vertical-align: middle; }
-    th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; }
-    .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
-    .pill { display: inline-block; padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
-    .pill-ok { background: rgba(46, 229, 157, 0.15); color: var(--ok); }
-    .pill-used { background: rgba(0, 180, 255, 0.18); color: var(--cyan); }
-    .pill-bad { background: rgba(255, 77, 109, 0.18); color: var(--danger); }
-    .pill-warn { background: rgba(255, 183, 3, 0.18); color: var(--warn); }
-    .login-box { max-width: 390px; margin: 80px auto; background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 24px; text-align: center; }
-    .hidden { display: none !important; }
-    .scroll-x { overflow-x: auto; }
-    .toast { margin-top: 10px; font-size: 13px; color: var(--cyan); min-height: 18px; }
-    .field-lbl { font-size: 11px; color: var(--muted); display: block; margin-bottom: 4px; }
+
+    .search-icon {
+      color: var(--cyan);
+      display: inline-flex;
+      align-items: center;
+      flex-shrink: 0;
+    }
+
+    /* ---------- TABLES ---------- */
+    table {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 0 6px;
+      margin-top: 8px;
+      font-size: 13px;
+    }
+
+    th {
+      text-align: left;
+      padding: 8px 12px;
+      color: var(--muted);
+      font-weight: 700;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.7px;
+    }
+
+    tbody tr {
+      background: rgba(4, 12, 27, 0.65);
+      transition: background 0.15s ease;
+    }
+
+    tbody tr:hover {
+      background: rgba(0, 150, 255, 0.10);
+    }
+
+    td {
+      padding: 12px 12px;
+      border-top: 1px solid rgba(56, 216, 255, 0.10);
+      border-bottom: 1px solid rgba(56, 216, 255, 0.10);
+      vertical-align: middle;
+    }
+
+    td:first-child {
+      border-left: 1px solid rgba(56, 216, 255, 0.10);
+      border-top-left-radius: 12px;
+      border-bottom-left-radius: 12px;
+    }
+
+    td:last-child {
+      border-right: 1px solid rgba(56, 216, 255, 0.10);
+      border-top-right-radius: 12px;
+      border-bottom-right-radius: 12px;
+    }
+
+    td .btn-ghost, td .btn-warn, td .btn-danger {
+      padding: 7px 11px;
+      font-size: 12px;
+      border-radius: 9px;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.3px;
+    }
+    .pill-ok { background: rgba(46, 229, 157, 0.14); color: var(--ok); border: 1px solid rgba(46, 229, 157, 0.32); }
+    .pill-used { background: rgba(0, 180, 255, 0.16); color: var(--cyan); border: 1px solid rgba(56, 232, 255, 0.35); }
+    .pill-bad { background: rgba(255, 77, 109, 0.16); color: #ff758f; border: 1px solid rgba(255, 77, 109, 0.35); }
+    .pill-warn { background: rgba(255, 183, 3, 0.16); color: var(--warn); border: 1px solid rgba(255, 183, 3, 0.35); }
+
+    .toast {
+      margin-top: 12px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--cyan);
+      min-height: 20px;
+    }
+
+    .toolbar-bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 14px;
+      border-radius: 13px;
+      background: rgba(4, 11, 24, 0.55);
+      border: 1px solid rgba(56, 216, 255, 0.12);
+      margin-bottom: 10px;
+    }
   </style>
 </head>
 <body>
-  <div id="loginView" class="login-box">
-    <img src="/assets/GlobalLogo.png" alt="Global External" style="width:74px;height:74px;border-radius:18px;border:1px solid var(--blue);object-fit:cover;margin-bottom:10px" />
-    <h2 style="margin-top:0;color:var(--cyan)">Global External</h2>
-    <p style="color:var(--muted);font-size:13px">Panel de Licencias · Developer: David</p>
-    <div class="row" style="flex-direction:column;align-items:stretch;margin-top:16px">
-      <input id="adminUser" type="text" placeholder="Usuario (vacío = Admin · o tu usuario sub-reseller)" autocomplete="username" />
-      <input id="adminPass" type="password" placeholder="Contraseña" autocomplete="current-password" />
-      <button id="btnLogin" class="btn-primary">Entrar al panel</button>
-      <a href="https://wa.me/+50232509982" target="_blank" rel="noopener" style="text-align:center;color:var(--cyan);font-size:13px;text-decoration:none;margin-top:4px">WhatsApp · Soporte</a>
+  <div id="loginView" class="login-shell">
+    <div class="login-box">
+      <div class="logo-ring">
+        <img src="/assets/GlobalLogo.png" alt="Global External" />
+      </div>
+      <h2 class="brand-title">GLOBAL EXTERNAL</h2>
+      <p class="brand-sub">Control de Licencias · Developer: <strong style="color:#fff">David</strong></p>
+
+      <div class="login-form">
+        <div>
+          <label class="field-lbl" for="adminUser">Usuario</label>
+          <input id="adminUser" type="text" placeholder="Vacío para Admin · o tu usuario sub-reseller" autocomplete="username" />
+        </div>
+        <div>
+          <label class="field-lbl" for="adminPass">Contraseña</label>
+          <input id="adminPass" type="password" placeholder="Ingresa tu contraseña" autocomplete="current-password" />
+        </div>
+        <button id="btnLogin" class="btn-primary" style="margin-top:4px">Entrar al Panel</button>
+        <a href="https://wa.me/+50232509982" target="_blank" rel="noopener" class="wa-link-login">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+          WhatsApp · Soporte Técnico
+        </a>
+      </div>
+      <div id="loginErr" class="toast" style="color:#ff758f;text-align:center"></div>
     </div>
-    <div id="loginErr" class="toast" style="color:var(--danger)"></div>
   </div>
 
   <div id="appView" class="wrap hidden">
     <header>
-      <div class="row" style="gap:14px">
-        <img src="/assets/GlobalLogo.png" alt="Logo" style="width:46px;height:46px;border-radius:12px;border:1px solid var(--blue);object-fit:cover" />
+      <div class="brand-row">
+        <div class="header-logo">
+          <img src="/assets/GlobalLogo.png" alt="Global External" />
+        </div>
         <div class="brand">
           <h1>GLOBAL EXTERNAL</h1>
-          <p id="roleSubtitle">Gestión de Licencias &amp; Log en Tiempo Real · Developer: <strong>David</strong></p>
+          <p id="roleSubtitle">Gestión de Licencias &amp; Sub-Resellers · Admin: <strong>David</strong></p>
         </div>
       </div>
-      <div class="row">
-        <a href="https://wa.me/+50232509982" target="_blank" rel="noopener" class="btn-ghost" style="text-decoration:none;padding:8px 12px;border-radius:999px;font-size:12px">WhatsApp</a>
+
+      <div class="header-actions">
+        <a href="https://wa.me/+50232509982" target="_blank" rel="noopener" class="btn-ghost" style="text-decoration:none;border-radius:999px;padding:9px 14px">
+          WhatsApp
+        </a>
         <div class="badge-live"><span class="dot"></span> <span id="activeUsersBadge">0 usuarios en línea</span></div>
         <button id="btnLogout" class="btn-ghost">Salir</button>
       </div>
@@ -165,19 +724,32 @@
 
     <div class="layout">
       <aside class="sidebar">
+        <div class="nav-section-lbl">Menú Principal</div>
         <button class="nav-btn active" data-tab="create">
-          <span>🔑 Crear Licencias</span>
+          <span class="nav-btn-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
+            Crear Licencias
+          </span>
         </button>
         <button class="nav-btn" data-tab="licenses">
-          <span>📋 Licencias</span>
+          <span class="nav-btn-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="7" y1="9" x2="17" y2="9"/><line x1="7" y1="13" x2="17" y2="13"/><line x1="7" y1="17" x2="12" y2="17"/></svg>
+            Licencias
+          </span>
           <span class="nav-count" id="navLicCount">0</span>
         </button>
         <button id="navResellersBtn" class="nav-btn" data-tab="resellers">
-          <span>👥 Sub-Resellers</span>
+          <span class="nav-btn-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            Sub-Resellers
+          </span>
           <span class="nav-count" id="navResCount">0</span>
         </button>
         <button class="nav-btn" data-tab="logs">
-          <span>📡 Log en Vivo</span>
+          <span class="nav-btn-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+            Log en Vivo
+          </span>
         </button>
       </aside>
 
@@ -190,33 +762,39 @@
         </div>
 
         <section id="tab-create" class="panel">
-          <h2>Crear Licencias</h2>
-          <div class="row" style="align-items:flex-end">
+          <div class="panel-head">
+            <h2>Generador de Licencias</h2>
+            <span style="font-size:12px;color:var(--muted)">Claves únicas garantizadas</span>
+          </div>
+
+          <div class="form-grid">
             <div>
               <label class="field-lbl" for="prefixInput">Prefijo</label>
-              <input id="prefixInput" value="GLOBAL" placeholder="Prefijo" style="width:120px" />
+              <input id="prefixInput" value="GLOBAL" placeholder="GLOBAL" />
             </div>
             <div>
               <label class="field-lbl" for="countInput">Cantidad</label>
-              <input id="countInput" type="number" min="1" max="100" value="1" style="width:92px" />
+              <input id="countInput" type="number" min="1" max="100" value="1" />
             </div>
             <div>
               <label class="field-lbl" for="daysInput">Días (0 = Permanente)</label>
-              <input id="daysInput" type="number" min="0" max="36500" value="30" placeholder="Días" style="width:130px" />
+              <input id="daysInput" type="number" min="0" max="36500" value="30" placeholder="Ej. 15" />
             </div>
             <div>
               <label class="field-lbl" for="customKeyInput">Clave manual (opcional)</label>
-              <input id="customKeyInput" placeholder="Única, no repetida" style="min-width:190px" />
+              <input id="customKeyInput" placeholder="Única, sin repetir" />
             </div>
             <div>
               <label class="field-lbl" for="noteInput">Nota / Cliente</label>
-              <input id="noteInput" placeholder="Opcional" style="min-width:160px" />
+              <input id="noteInput" placeholder="Opcional" />
             </div>
-            <button id="btnCreate" class="btn-primary">+ Crear licencia(s)</button>
+            <div>
+              <button id="btnCreate" class="btn-primary" style="width:100%">+ Crear licencia(s)</button>
+            </div>
           </div>
 
-          <div class="row" style="margin-top:10px">
-            <span style="font-size:12px;color:var(--muted)">Días rápidos:</span>
+          <div class="row" style="margin-top:14px">
+            <span style="font-size:12px;color:var(--muted)">Atajos de días:</span>
             <button type="button" class="btn-chip" data-days="0">Permanente</button>
             <button type="button" class="btn-chip" data-days="1">1 día</button>
             <button type="button" class="btn-chip" data-days="7">7 días</button>
@@ -228,8 +806,8 @@
 
           <div id="actionMsg" class="toast"></div>
 
-          <div id="recentCreatedWrap" class="hidden" style="margin-top:14px">
-            <h3 style="margin:0 0 8px;font-size:14px;color:var(--cyan)">Recién creadas</h3>
+          <div id="recentCreatedWrap" class="hidden" style="margin-top:16px">
+            <h3 style="margin:0 0 8px;font-size:13px;color:var(--cyan);text-transform:uppercase;letter-spacing:0.6px">Recién creadas</h3>
             <div class="scroll-x">
               <table>
                 <thead>
@@ -242,23 +820,27 @@
         </section>
 
         <section id="tab-licenses" class="panel hidden">
-          <div class="row" style="justify-content:space-between;margin-bottom:10px">
-            <h2 style="margin:0">Todas las Licencias</h2>
-            <div class="row">
+          <div class="panel-head">
+            <h2>Todas las Licencias</h2>
+            <div class="row" style="flex:1;justify-content:flex-end">
               <div class="search-box">
-                <span class="search-icon">🔍</span>
+                <span class="search-icon">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                </span>
                 <input id="searchInput" placeholder="Pega o busca licencia, HWID, nota o creador..." />
               </div>
               <button id="btnClearSearch" class="btn-ghost" type="button">Limpiar</button>
             </div>
           </div>
-          <div class="row" style="justify-content:space-between;margin-bottom:8px">
+
+          <div class="toolbar-bar">
             <span id="licFilterInfo" style="font-size:12px;color:var(--muted)"></span>
             <div class="row">
               <button id="btnPurge" class="btn-warn" type="button">Borrar usadas / expiradas</button>
-              <button id="btnDeleteAll" class="btn-danger-solid" type="button">🗑️ Borrar TODAS las licencias</button>
+              <button id="btnDeleteAll" class="btn-danger-solid" type="button">Borrar TODAS las licencias</button>
             </div>
           </div>
+
           <div id="licActionMsg" class="toast"></div>
           <div class="scroll-x">
             <table>
@@ -279,16 +861,32 @@
         </section>
 
         <section id="tab-resellers" class="panel hidden">
-          <h2>Sub-Resellers (Acceso para crear licencias)</h2>
-          <p style="margin:0 0 12px;font-size:13px;color:var(--muted)">
-            Crea un usuario y contraseña para que otra persona entre al panel, genere sus propias licencias únicas y administre solo las claves que cree.
-          </p>
-          <div class="row">
-            <input id="resUserInput" placeholder="Usuario (ej. juan23)" style="min-width:170px" />
-            <input id="resPassInput" type="password" placeholder="Contraseña (mín. 4 chars)" style="min-width:180px" />
-            <input id="resNoteInput" placeholder="Nota / Nombre (opcional)" style="min-width:170px" />
-            <button id="btnCreateReseller" class="btn-primary" type="button">+ Crear Sub-Reseller</button>
+          <div class="panel-head">
+            <h2>Sub-Resellers</h2>
+            <span style="font-size:12px;color:var(--muted)">Control de vendedores externos</span>
           </div>
+          <p class="panel-sub">
+            Crea un usuario y contraseña para que otra persona entre al panel, genere sus propias licencias únicas y administre únicamente sus claves.
+          </p>
+
+          <div class="form-grid" style="margin-bottom:6px">
+            <div>
+              <label class="field-lbl" for="resUserInput">Usuario</label>
+              <input id="resUserInput" placeholder="Ej. juan23" />
+            </div>
+            <div>
+              <label class="field-lbl" for="resPassInput">Contraseña</label>
+              <input id="resPassInput" type="password" placeholder="Mínimo 4 caracteres" />
+            </div>
+            <div>
+              <label class="field-lbl" for="resNoteInput">Nota / Nombre</label>
+              <input id="resNoteInput" placeholder="Opcional" />
+            </div>
+            <div>
+              <button id="btnCreateReseller" class="btn-primary" type="button" style="width:100%">+ Crear Sub-Reseller</button>
+            </div>
+          </div>
+
           <div id="resMsg" class="toast"></div>
           <div class="scroll-x">
             <table>
@@ -308,7 +906,10 @@
         </section>
 
         <section id="tab-logs" class="panel hidden">
-          <h2>Log en Tiempo Real (Accesos e Intentos)</h2>
+          <div class="panel-head">
+            <h2>Log en Tiempo Real</h2>
+            <span style="font-size:12px;color:var(--muted)">Actualización automática cada 5 s</span>
+          </div>
           <div class="scroll-x">
             <table>
               <thead>
