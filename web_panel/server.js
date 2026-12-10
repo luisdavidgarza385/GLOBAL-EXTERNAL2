@@ -34,6 +34,46 @@ const loginAttempts = new Map();
 const rateBuckets = new Map();
 const revokedTokens = new Set();
 
+const DEFAULT_VIP = {
+  certUrl: "https://www.mediafire.com/file/4fceb5ww0a6ewal/signed_khoindvn_fullchain_new.mobileconfig/file",
+  ipaUrl: "https://github.com/luisdavidgarza385/GLOBAL-EXTERNAL2/actions",
+  esignList: [
+    { id: "es-1", name: "ESign · NongHyup Agribusiness", cert: "NongHyup Agribusiness", url: "itms-services://?action=download-manifest&url=https://website.khoindvn.io.vn/plists/gapehdfihehk.plist" },
+    { id: "es-2", name: "ESign · Ecolab", cert: "Ecolab", url: "itms-services://?action=download-manifest&url=https://website.khoindvn.io.vn/plists/pbdioomecpke.plist" },
+    { id: "es-3", name: "ESign · Ecolab V1", cert: "Ecolab V1", url: "itms-services://?action=download-manifest&url=https://website.khoindvn.io.vn/plists/cichdmiagdhn.plist" },
+    { id: "es-4", name: "ESign · Chengdu Railway", cert: "Chengdu Railway", url: "itms-services://?action=download-manifest&url=https://website.khoindvn.io.vn/plists/mokcjhppidkm.plist" },
+    { id: "es-5", name: "ESign · Viet Nam Rubber", cert: "Viet Nam Rubber", url: "itms-services://?action=download-manifest&url=https://website.khoindvn.io.vn/plists/dgaefbobaeop.plist" },
+    { id: "es-6", name: "ESign · Viet Nam Rubber V1", cert: "Viet Nam Rubber V1", url: "itms-services://?action=download-manifest&url=https://website.khoindvn.io.vn/plists/jajfejcpifon.plist" },
+    { id: "es-7", name: "ESign · Viet Nam Rubber V2", cert: "Viet Nam Rubber V2", url: "itms-services://?action=download-manifest&url=https://website.khoindvn.io.vn/plists/ifaidfcbmgna.plist" },
+    { id: "es-8", name: "ESign · RAKUTEN", cert: "RAKUTEN", url: "itms-services://?action=download-manifest&url=https://website.khoindvn.io.vn/plists/gcocahddcinl.plist" },
+    { id: "es-9", name: "ESign · Vietnam Electricity", cert: "Vietnam Electricity", url: "itms-services://?action=download-manifest&url=https://website.khoindvn.io.vn/plists/fnenfnfigggm.plist" },
+    { id: "es-10", name: "ESign · HSBC Bank", cert: "HSBC Bank", url: "itms-services://?action=download-manifest&url=https://website.khoindvn.io.vn/plists/idcpodehdgbm.plist" },
+    { id: "es-11", name: "ESign · Jiangsu Simcere", cert: "Jiangsu Simcere", url: "itms-services://?action=download-manifest&url=https://website.khoindvn.io.vn/plists/namafilokpoh.plist" },
+    { id: "es-12", name: "ESign · Jiangsu Simcere V1", cert: "Jiangsu Simcere V1", url: "itms-services://?action=download-manifest&url=https://website.khoindvn.io.vn/plists/jgkbnpmnlaed.plist" },
+    { id: "es-13", name: "ESign · Moving Increasingly", cert: "Moving Increasingly", url: "itms-services://?action=download-manifest&url=https://website.khoindvn.io.vn/plists/dgjfclelmbbj.plist" },
+    { id: "es-14", name: "ESign · Moving Increasingly V1", cert: "Moving Increasingly V1", url: "itms-services://?action=download-manifest&url=https://website.khoindvn.io.vn/plists/kpcbaajmkbon.plist" },
+    { id: "es-15", name: "ESign · China Telecom", cert: "China Telecom", url: "itms-services://?action=download-manifest&url=https://website.khoindvn.io.vn/plists/pghpdpcgblmp.plist" },
+    { id: "es-16", name: "ESign · China Telecom V1", cert: "China Telecom V1", url: "itms-services://?action=download-manifest&url=https://website.khoindvn.io.vn/plists/bhpiamjijnip.plist" },
+    { id: "es-17", name: "ESign · National Oilwell", cert: "National Oilwell", url: "itms-services://?action=download-manifest&url=https://website.khoindvn.io.vn/plists/kfccjimokhko.plist" }
+  ],
+};
+
+function normalizeVip(raw) {
+  const v = raw && typeof raw === "object" ? raw : {};
+  return {
+    certUrl: typeof v.certUrl === "string" && v.certUrl.trim() ? v.certUrl.trim() : DEFAULT_VIP.certUrl,
+    ipaUrl: typeof v.ipaUrl === "string" && v.ipaUrl.trim() ? v.ipaUrl.trim() : DEFAULT_VIP.ipaUrl,
+    esignList: Array.isArray(v.esignList) && v.esignList.length ? v.esignList : DEFAULT_VIP.esignList.map((x) => ({ ...x })),
+  };
+}
+
+function isSafeDownloadUrl(u, allowItms = false) {
+  if (typeof u !== "string") return false;
+  const s = u.trim();
+  if (allowItms && s.startsWith("itms-services://")) return true;
+  return s.startsWith("https://");
+}
+
 function ensureDb() {
   if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
   if (!fs.existsSync(DB_PATH)) {
@@ -67,11 +107,12 @@ async function readDb() {
           resellers: parsed.resellers && typeof parsed.resellers === "object" ? parsed.resellers : {},
           announcements: Array.isArray(parsed.announcements) ? parsed.announcements : [],
           chat: Array.isArray(parsed.chat) ? parsed.chat : [],
+          vip: normalizeVip(parsed.vip),
         };
       }
-      return { licenses: {}, sessions: {}, logs: [], resellers: {}, announcements: [], chat: [] };
+      return { licenses: {}, sessions: {}, logs: [], resellers: {}, announcements: [], chat: [], vip: normalizeVip(null) };
     } catch {
-      return { licenses: {}, sessions: {}, logs: [], resellers: {}, announcements: [], chat: [] };
+      return { licenses: {}, sessions: {}, logs: [], resellers: {}, announcements: [], chat: [], vip: normalizeVip(null) };
     }
   }
   ensureDb();
@@ -84,9 +125,10 @@ async function readDb() {
       resellers: parsed.resellers && typeof parsed.resellers === "object" ? parsed.resellers : {},
       announcements: Array.isArray(parsed.announcements) ? parsed.announcements : [],
       chat: Array.isArray(parsed.chat) ? parsed.chat : [],
+      vip: normalizeVip(parsed.vip),
     };
   } catch {
-    return { licenses: {}, sessions: {}, logs: [], resellers: {}, announcements: [], chat: [] };
+    return { licenses: {}, sessions: {}, logs: [], resellers: {}, announcements: [], chat: [], vip: normalizeVip(null) };
   }
 }
 
@@ -489,6 +531,38 @@ async function handleApi(req, res, urlPath) {
     }, true);
   }
 
+  if (urlPath === "/api/vip/unlock" && req.method === "POST") {
+    if (!checkRateLimit("vip", ip, 25, 60 * 1000)) {
+      return sendJson(res, 429, { ok: false, error: "Demasiados intentos, espera 1 minuto." });
+    }
+    const body = await parseBody(req);
+    const key = sanitizeKey(body.key);
+    const db = await readDb();
+    if (!key || !isValidKeyFormat(key)) {
+      return sendJson(res, 403, { ok: false, valid: false, error: "Formato de licencia inválido." });
+    }
+    const lic = db.licenses[key];
+    if (!lic) {
+      appendLog(db, { event: "VIP_FAIL", status: "NO_EXISTE", key, iosModel: "Web VIP", iosVersion: "-", ip });
+      await writeDb(db);
+      return sendJson(res, 403, { ok: false, valid: false, error: "Licencia no encontrada." });
+    }
+    if (lic.banned) {
+      return sendJson(res, 403, { ok: false, valid: false, error: "Licencia bloqueada por el administrador." });
+    }
+    if (isExpired(lic)) {
+      return sendJson(res, 403, { ok: false, valid: false, error: "Licencia expirada." });
+    }
+    appendLog(db, { event: "VIP_UNLOCK", status: "VALIDA", key, iosModel: "Web VIP", iosVersion: "-", ip });
+    await writeDb(db);
+    return sendJson(res, 200, {
+      ok: true,
+      valid: true,
+      expiresAt: lic.expiresAt,
+      vip: normalizeVip(db.vip),
+    });
+  }
+
   if (urlPath === "/api/admin/login" && req.method === "POST") {
     const now = Date.now();
     const rec = loginAttempts.get(ip) || { count: 0, resetAt: now + 15 * 60 * 1000, blockedUntil: 0 };
@@ -587,6 +661,7 @@ async function handleApi(req, res, urlPath) {
       resellers,
       announcements: db.announcements.slice(0, 50),
       chat: db.chat.slice(-100),
+      vip: isAdmin ? normalizeVip(db.vip) : null,
       logs,
     });
   }
@@ -891,12 +966,59 @@ async function handleApi(req, res, urlPath) {
     return sendJson(res, 200, { ok: true });
   }
 
+  if (urlPath === "/api/admin/vip/save" && req.method === "POST") {
+    const db = await readDb();
+    const sess = requireAuth(req, res, db, true);
+    if (!sess) return;
+    const body = await parseBody(req);
+    const certUrl = String(body.certUrl || "").trim();
+    const ipaUrl = String(body.ipaUrl || "").trim();
+    if (!isSafeDownloadUrl(certUrl, false) || !isSafeDownloadUrl(ipaUrl, false)) {
+      return sendJson(res, 400, { ok: false, error: "Las URLs deben comenzar con https://" });
+    }
+    const cur = normalizeVip(db.vip);
+    db.vip = { ...cur, certUrl, ipaUrl };
+    await writeDb(db);
+    return sendJson(res, 200, { ok: true, vip: db.vip });
+  }
+
+  if (urlPath === "/api/admin/vip/esign/add" && req.method === "POST") {
+    const db = await readDb();
+    const sess = requireAuth(req, res, db, true);
+    if (!sess) return;
+    const body = await parseBody(req);
+    const name = String(body.name || "").replace(/[<>]/g, "").trim().slice(0, 64);
+    const cert = String(body.cert || "").replace(/[<>]/g, "").trim().slice(0, 64);
+    const url = String(body.url || "").trim();
+    if (!name || !isSafeDownloadUrl(url, true)) {
+      return sendJson(res, 400, { ok: false, error: "Nombre y URL (https:// o itms-services://) obligatorios" });
+    }
+    const cur = normalizeVip(db.vip);
+    cur.esignList.unshift({ id: crypto.randomUUID(), name, cert: cert || "Enterprise", url });
+    db.vip = cur;
+    await writeDb(db);
+    return sendJson(res, 200, { ok: true, vip: db.vip });
+  }
+
+  if (urlPath === "/api/admin/vip/esign/delete" && req.method === "POST") {
+    const db = await readDb();
+    const sess = requireAuth(req, res, db, true);
+    if (!sess) return;
+    const body = await parseBody(req);
+    const id = String(body.id || "");
+    const cur = normalizeVip(db.vip);
+    cur.esignList = cur.esignList.filter((e) => e.id !== id);
+    db.vip = cur;
+    await writeDb(db);
+    return sendJson(res, 200, { ok: true, vip: db.vip });
+  }
+
   return sendJson(res, 404, { ok: false, error: "Ruta no encontrada" });
 }
 
 function serveStatic(res, urlPath) {
   const safePath =
-    urlPath === "/"
+    urlPath === "/" || urlPath === "/vip"
       ? "/index.html"
       : urlPath === "/favicon.ico"
       ? "/assets/GlobalLogo.png"

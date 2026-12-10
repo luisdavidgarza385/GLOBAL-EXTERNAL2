@@ -17,6 +17,7 @@ const TAB_TITLES = {
   resellers: "Sub-Resellers",
   announcements: "Anuncios Oficiales",
   chat: "Chat Global",
+  vipadmin: "Descargas VIP",
   logs: "Log en Vivo",
 };
 
@@ -49,7 +50,7 @@ async function api(url, body) {
 
 function switchTab(tab) {
   activeTab = tab;
-  for (const t of ["create", "licenses", "resellers", "announcements", "chat", "logs"]) {
+  for (const t of ["create", "licenses", "resellers", "announcements", "chat", "vipadmin", "logs"]) {
     const sec = document.getElementById(`tab-${t}`);
     if (sec) sec.classList.toggle("hidden", t !== tab);
   }
@@ -105,10 +106,11 @@ function applyRoleUI() {
   document.getElementById("userAvatar").textContent = name.slice(0, 1).toUpperCase();
   document.getElementById("roleSubtitle").textContent = isAdmin ? "Administrador" : "Sub-Reseller";
   document.getElementById("navResellersBtn").classList.toggle("hidden", !isAdmin);
+  document.getElementById("navVipAdminBtn").classList.toggle("hidden", !isAdmin);
   document.getElementById("btnDeleteAll").classList.toggle("hidden", !isAdmin);
   document.getElementById("annAdminFormCard").classList.toggle("hidden", !isAdmin);
   document.getElementById("btnClearChat").classList.toggle("hidden", !isAdmin);
-  if (!isAdmin && activeTab === "resellers") switchTab("create");
+  if (!isAdmin && (activeTab === "resellers" || activeTab === "vipadmin")) switchTab("create");
 }
 
 function fmtDate(d) {
@@ -359,6 +361,83 @@ function renderAll() {
 
   renderRecentCreated();
   renderCommunications();
+  renderVipAdmin();
+}
+
+function isSafeLink(u) {
+  return typeof u === "string" && (u.startsWith("https://") || u.startsWith("itms-services://"));
+}
+
+function setLoginMode(mode) {
+  const isVip = mode === "vip";
+  document.getElementById("modeAdminBtn").classList.toggle("active", !isVip);
+  document.getElementById("modeVipBtn").classList.toggle("active", isVip);
+  document.getElementById("adminLoginPanel").classList.toggle("hidden", isVip);
+  document.getElementById("vipGatePanel").classList.toggle("hidden", !isVip);
+}
+
+function renderVipPortal(data) {
+  const vip = data.vip || {};
+  document.getElementById("vipValidBadge").textContent = `Licencia válida · Vigencia: ${fmtDate(data.expiresAt)}`;
+
+  const certA = document.getElementById("vipCertLink");
+  certA.href = isSafeLink(vip.certUrl) ? vip.certUrl : "#";
+
+  const ipaA = document.getElementById("vipIpaLink");
+  ipaA.href = isSafeLink(vip.ipaUrl) ? vip.ipaUrl : "#";
+
+  const list = vip.esignList || [];
+  document.getElementById("vipEsignCount").textContent = String(list.length);
+  const grid = document.getElementById("vipEsignGrid");
+  grid.replaceChildren();
+  for (const item of list) {
+    const card = document.createElement("div");
+    card.className = "vip-item";
+
+    const info = document.createElement("div");
+    const nm = document.createElement("div");
+    nm.className = "vip-item-name";
+    nm.textContent = item.name || "ESign";
+    const sub = document.createElement("div");
+    sub.className = "vip-item-sub";
+    sub.textContent = `Cert: ${item.cert || "Enterprise"}`;
+    info.appendChild(nm);
+    info.appendChild(sub);
+
+    const a = document.createElement("a");
+    a.className = "vip-dl-btn";
+    a.textContent = "Instalar";
+    a.href = isSafeLink(item.url) ? item.url : "#";
+    if (a.href.startsWith("https://")) {
+      a.target = "_blank";
+      a.rel = "noopener";
+    }
+
+    card.appendChild(info);
+    card.appendChild(a);
+    grid.appendChild(card);
+  }
+}
+
+function renderVipAdmin() {
+  const vip = state.vip;
+  if (!vip) return;
+  const certInp = document.getElementById("adminCertUrlInput");
+  const ipaInp = document.getElementById("adminIpaUrlInput");
+  if (document.activeElement !== certInp) certInp.value = vip.certUrl || "";
+  if (document.activeElement !== ipaInp) ipaInp.value = vip.ipaUrl || "";
+
+  const tbody = document.getElementById("vipAdminEsignBody");
+  tbody.replaceChildren();
+  for (const item of vip.esignList || []) {
+    const tr = document.createElement("tr");
+    tr.appendChild(makeCell(item.name || "ESign"));
+    tr.appendChild(makeCell(item.cert || "-"));
+    const td = document.createElement("td");
+    td.appendChild(makeBtn("Eliminar", "btn-danger btn-sm", () => deleteVipEsign(item.id)));
+    tr.appendChild(td);
+    tbody.appendChild(tr);
+  }
 }
 
 function fmtExactMinute(iso) {
@@ -641,6 +720,46 @@ async function clearAllChat() {
   if (r.ok) await refresh();
 }
 
+async function unlockVipPortal() {
+  const key = document.getElementById("vipKeyInput").value;
+  const r = await api("/api/vip/unlock", { key });
+  if (!r.ok) {
+    document.getElementById("vipGateErr").textContent = r.error || "Licencia inválida";
+    return;
+  }
+  document.getElementById("vipGateErr").textContent = "";
+  renderVipPortal(r);
+  document.getElementById("loginView").classList.add("hidden");
+  document.getElementById("vipView").classList.remove("hidden");
+}
+
+async function saveVipUrls() {
+  const certUrl = document.getElementById("adminCertUrlInput").value;
+  const ipaUrl = document.getElementById("adminIpaUrlInput").value;
+  const r = await api("/api/admin/vip/save", { certUrl, ipaUrl });
+  if (!r.ok) return setMsg(r.error || "Error al guardar", "vipAdminMsg");
+  setMsg("Enlaces de Descargas VIP guardados.", "vipAdminMsg");
+  await refresh();
+}
+
+async function addVipEsign() {
+  const name = document.getElementById("newEsignName").value;
+  const cert = document.getElementById("newEsignCert").value;
+  const url = document.getElementById("newEsignUrl").value;
+  const r = await api("/api/admin/vip/esign/add", { name, cert, url });
+  if (!r.ok) return setMsg(r.error || "No se pudo agregar", "vipAdminMsg");
+  document.getElementById("newEsignName").value = "";
+  document.getElementById("newEsignCert").value = "";
+  document.getElementById("newEsignUrl").value = "";
+  setMsg("ESign agregado a Descargas VIP.", "vipAdminMsg");
+  await refresh();
+}
+
+async function deleteVipEsign(id) {
+  const r = await api("/api/admin/vip/esign/delete", { id });
+  if (r.ok) await refresh();
+}
+
 document.getElementById("btnLogin").addEventListener("click", adminLogin);
 document.getElementById("btnTogglePass")?.addEventListener("click", () => {
   const inp = document.getElementById("adminPass");
@@ -664,6 +783,18 @@ document.getElementById("btnBannerView").addEventListener("click", () => switchT
 document.getElementById("btnBannerDismiss").addEventListener("click", markAnnouncementsRead);
 document.getElementById("btnSendChat").addEventListener("click", sendChatMessage);
 document.getElementById("btnClearChat").addEventListener("click", clearAllChat);
+document.getElementById("modeAdminBtn").addEventListener("click", () => setLoginMode("admin"));
+document.getElementById("modeVipBtn").addEventListener("click", () => setLoginMode("vip"));
+document.getElementById("btnVipUnlock").addEventListener("click", unlockVipPortal);
+document.getElementById("vipKeyInput").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") unlockVipPortal();
+});
+document.getElementById("btnVipExit").addEventListener("click", () => {
+  document.getElementById("vipView").classList.add("hidden");
+  document.getElementById("loginView").classList.remove("hidden");
+});
+document.getElementById("btnSaveVipUrls").addEventListener("click", saveVipUrls);
+document.getElementById("btnAddEsign").addEventListener("click", addVipEsign);
 document.getElementById("chatInput").addEventListener("keydown", (e) => {
   if (e.key === "Enter") sendChatMessage();
 });
@@ -698,6 +829,10 @@ for (const fbtn of document.querySelectorAll("[data-filter]")) {
     }
     renderAll();
   });
+}
+
+if (window.location.pathname === "/vip" || window.location.hash === "#vip") {
+  setLoginMode("vip");
 }
 
 updatePreview();
