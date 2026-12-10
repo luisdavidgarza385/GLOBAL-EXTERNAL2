@@ -42,14 +42,10 @@
     }
     .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 10px var(--ok); }
     .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin: 18px 0; }
-    .kpi {
-      background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 16px;
-    }
+    .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 16px; }
     .kpi .lbl { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.7px; }
     .kpi .val { font-size: 28px; font-weight: 700; margin-top: 6px; color: var(--cyan); }
-    .panel {
-      background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 18px; margin-top: 16px;
-    }
+    .panel { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 18px; margin-top: 16px; }
     .panel h2 { margin: 0 0 14px; font-size: 16px; color: var(--cyan); }
     .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
     input, select {
@@ -57,11 +53,7 @@
       border-radius: 10px; padding: 10px 12px; font-size: 14px; outline: none;
     }
     input:focus, select:focus { border-color: var(--cyan); }
-    button {
-      border: 0; border-radius: 10px; padding: 10px 15px; font-weight: 600; font-size: 13px; cursor: pointer;
-      transition: opacity .15s, transform .08s;
-    }
-    button:active { transform: scale(0.98); }
+    button { border: 0; border-radius: 10px; padding: 10px 15px; font-weight: 600; font-size: 13px; cursor: pointer; }
     .btn-primary { background: linear-gradient(135deg, #0096ff, #00d4ff); color: #02101f; }
     .btn-warn { background: rgba(255, 183, 3, 0.16); color: var(--warn); border: 1px solid rgba(255, 183, 3, 0.4); }
     .btn-danger { background: rgba(255, 77, 109, 0.16); color: var(--danger); border: 1px solid rgba(255, 77, 109, 0.4); }
@@ -70,9 +62,7 @@
     th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid rgba(0, 180, 255, 0.12); vertical-align: middle; }
     th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; }
     .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
-    .pill {
-      display: inline-block; padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 700;
-    }
+    .pill { display: inline-block; padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
     .pill-ok { background: rgba(46, 229, 157, 0.15); color: var(--ok); }
     .pill-used { background: rgba(0, 180, 255, 0.18); color: var(--cyan); }
     .pill-bad { background: rgba(255, 77, 109, 0.18); color: var(--danger); }
@@ -89,8 +79,8 @@
     <h2 style="margin-top:0;color:var(--cyan)">Global External</h2>
     <p style="color:var(--muted);font-size:13px">Panel de Licencias · Developer: David</p>
     <div class="row" style="flex-direction:column;align-items:stretch;margin-top:16px">
-      <input id="adminPass" type="password" placeholder="Contraseña de administrador" />
-      <button class="btn-primary" onclick="adminLogin()">Entrar al panel</button>
+      <input id="adminPass" type="password" placeholder="Contraseña de administrador" autocomplete="current-password" />
+      <button id="btnLogin" class="btn-primary">Entrar al panel</button>
       <a href="https://wa.me/+50232509982" target="_blank" rel="noopener" style="text-align:center;color:var(--cyan);font-size:13px;text-decoration:none;margin-top:4px">WhatsApp · Soporte</a>
     </div>
     <div id="loginErr" class="toast" style="color:var(--danger)"></div>
@@ -108,6 +98,7 @@
       <div class="row">
         <a href="https://wa.me/+50232509982" target="_blank" rel="noopener" class="btn-ghost" style="text-decoration:none;padding:8px 12px;border-radius:999px;font-size:12px">WhatsApp</a>
         <div class="badge-live"><span class="dot"></span> <span id="activeUsersBadge">0 usuarios en línea</span></div>
+        <button id="btnLogout" class="btn-ghost">Salir</button>
       </div>
     </header>
 
@@ -133,8 +124,8 @@
         </select>
         <input id="customKeyInput" placeholder="Clave personalizada (opcional)" style="min-width:210px" />
         <input id="noteInput" placeholder="Nota / Cliente (opcional)" style="min-width:170px" />
-        <button class="btn-primary" onclick="createLicenses()">+ Crear licencia(s)</button>
-        <button class="btn-danger" onclick="purgeUsed()">Borrar licencias usadas</button>
+        <button id="btnCreate" class="btn-primary">+ Crear licencia(s)</button>
+        <button id="btnPurge" class="btn-danger">Borrar licencias usadas</button>
       </div>
       <div id="actionMsg" class="toast"></div>
     </div>
@@ -142,7 +133,7 @@
     <div class="panel">
       <div class="row" style="justify-content:space-between">
         <h2 style="margin:0">Licencias</h2>
-        <input id="searchInput" placeholder="Buscar clave, HWID o nota..." oninput="renderTables()" style="min-width:240px" />
+        <input id="searchInput" placeholder="Buscar clave, HWID o nota..." style="min-width:240px" />
       </div>
       <div class="scroll-x">
         <table>
@@ -181,150 +172,6 @@
     </div>
   </div>
 
-<script>
-let state = { licenses: [], logs: [], activeUsers: 0 };
-let token = localStorage.getItem("ge_admin_token") || "";
-
-async function api(url, body) {
-  const opts = {
-    method: body ? "POST" : "GET",
-    headers: { "Content-Type": "application/json" },
-  };
-  if (token) opts.headers["x-admin-token"] = token;
-  if (body) opts.body = JSON.stringify(body);
-  const res = await fetch(url, opts);
-  const json = await res.json();
-  if (res.status === 401) {
-    document.getElementById("appView").classList.add("hidden");
-    document.getElementById("loginView").classList.remove("hidden");
-  }
-  return { status: res.status, ...json };
-}
-
-async function adminLogin() {
-  const password = document.getElementById("adminPass").value;
-  const r = await api("/api/admin/login", { password });
-  if (!r.ok) {
-    document.getElementById("loginErr").textContent = r.error || "Error";
-    return;
-  }
-  token = r.token;
-  localStorage.setItem("ge_admin_token", token);
-  document.getElementById("loginView").classList.add("hidden");
-  document.getElementById("appView").classList.remove("hidden");
-  await refresh();
-}
-
-async function refresh() {
-  const r = await api("/api/admin/dashboard");
-  if (!r.ok) return;
-  document.getElementById("loginView").classList.add("hidden");
-  document.getElementById("appView").classList.remove("hidden");
-  state = r;
-  renderTables();
-}
-
-function fmtDate(d) {
-  if (!d || d === "permanente") return "Permanente";
-  return new Date(d).toLocaleString("es-MX");
-}
-
-function renderTables() {
-  const q = (document.getElementById("searchInput").value || "").toLowerCase();
-  const list = state.licenses.filter(l =>
-    l.key.toLowerCase().includes(q) ||
-    (l.hwid || "").toLowerCase().includes(q) ||
-    (l.note || "").toLowerCase().includes(q)
-  );
-
-  const usedCount = state.licenses.filter(l => l.hwid || l.usedAt).length;
-  document.getElementById("kpiActive").textContent = state.activeUsers;
-  document.getElementById("activeUsersBadge").textContent = `${state.activeUsers} usuario(s) en línea`;
-  document.getElementById("kpiTotal").textContent = state.licenses.length;
-  document.getElementById("kpiUsed").textContent = usedCount;
-  document.getElementById("kpiFree").textContent = state.licenses.length - usedCount;
-
-  const licBody = document.getElementById("licBody");
-  licBody.innerHTML = list.map(l => {
-    const expired = l.expiresAt !== "permanente" && Date.parse(l.expiresAt) <= Date.now();
-    let badge = `<span class="pill pill-ok">Libre</span>`;
-    if (l.banned) badge = `<span class="pill pill-bad">Bloqueada</span>`;
-    else if (expired) badge = `<span class="pill pill-warn">Expirada</span>`;
-    else if (l.hwid) badge = `<span class="pill pill-used">En uso</span>`;
-
-    const dev = l.hwid ? `${l.iosModel || "iOS"} ${l.iosVersion || ""}<br><span class="mono" style="font-size:11px;color:var(--muted)">${l.hwid.slice(0,14)}...</span>` : "Sin vincular";
-    return `<tr>
-      <td class="mono">${l.key}</td>
-      <td>${badge}</td>
-      <td>${fmtDate(l.expiresAt)}</td>
-      <td>${dev}</td>
-      <td>${l.note || "-"}</td>
-      <td>
-        <div class="row" style="gap:6px">
-          <button class="btn-ghost" onclick="copyKey('${l.key}')">Copiar</button>
-          <button class="btn-warn" onclick="resetLic('${l.key}')">Reset</button>
-          <button class="btn-ghost" onclick="banLic('${l.key}')">${l.banned ? "Desbanear" : "Ban"}</button>
-          <button class="btn-danger" onclick="delLic('${l.key}')">Eliminar</button>
-        </div>
-      </td>
-    </tr>`;
-  }).join("");
-
-  const logBody = document.getElementById("logBody");
-  logBody.innerHTML = (state.logs || []).map(x => {
-    const cls = x.status === "VALIDA" || x.status === "OK" ? "pill-ok" : (x.status === "RESET" ? "pill-warn" : "pill-bad");
-    return `<tr>
-      <td>${new Date(x.at).toLocaleTimeString("es-MX")}</td>
-      <td>${x.event}</td>
-      <td><span class="pill ${cls}">${x.status}</span></td>
-      <td class="mono">${x.key || "-"}</td>
-      <td>${x.iosModel || "-"} ${x.iosVersion || ""}</td>
-      <td class="mono">${x.ip || "-"}</td>
-    </tr>`;
-  }).join("");
-}
-
-function setMsg(txt) { document.getElementById("actionMsg").textContent = txt; }
-function copyKey(k) { navigator.clipboard?.writeText(k); setMsg(`Copiada: ${k}`); }
-
-async function createLicenses() {
-  const r = await api("/api/admin/licenses/create", {
-    prefix: document.getElementById("prefixInput").value,
-    count: Number(document.getElementById("countInput").value),
-    days: Number(document.getElementById("daysInput").value),
-    customKey: document.getElementById("customKeyInput").value,
-    note: document.getElementById("noteInput").value,
-  });
-  if (!r.ok) return setMsg(r.error || "Error al crear");
-  document.getElementById("customKeyInput").value = "";
-  setMsg(`Creada(s): ${r.created.map(c => c.key).join(", ")}`);
-  await refresh();
-}
-
-async function resetLic(key) {
-  const r = await api("/api/admin/licenses/reset", { key });
-  if (r.ok) { setMsg(`HWID reseteado para ${key}`); await refresh(); }
-}
-
-async function banLic(key) {
-  const r = await api("/api/admin/licenses/toggle-ban", { key });
-  if (r.ok) { setMsg(`Estado actualizado para ${key}`); await refresh(); }
-}
-
-async function delLic(key) {
-  const r = await api("/api/admin/licenses/delete", { key });
-  if (r.ok) { setMsg(`Eliminada ${key}`); await refresh(); }
-}
-
-async function purgeUsed() {
-  const r = await api("/api/admin/licenses/purge-used", { includeExpired: true });
-  if (r.ok) { setMsg(`Se eliminaron ${r.removed} licencia(s) usadas/expiradas.`); await refresh(); }
-}
-
-refresh();
-setInterval(() => {
-  if (!document.getElementById("appView").classList.contains("hidden")) refresh();
-}, 5000);
-</script>
+  <script src="/app.js"></script>
 </body>
 </html>

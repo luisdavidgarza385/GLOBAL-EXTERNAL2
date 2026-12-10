@@ -63,6 +63,7 @@ typedef NS_ENUM(NSInteger, SHLicStatus) {
 - (void)start;
 - (void)present;
 - (void)dismiss;
+- (void)openWhatsApp;
 - (BOOL)isLicensed;
 @property (nonatomic, assign, readonly) NSInteger activeUsers;
 @property (nonatomic, copy) void (^onSuccess)(void);

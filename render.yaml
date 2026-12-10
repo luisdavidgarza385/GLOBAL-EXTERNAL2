@@ -8,4 +8,6 @@ services:
     startCommand: node server.js
     envVars:
       - key: ADMIN_PASSWORD
-        value: david1234
+        generateValue: true
+      - key: APP_API_SECRET
+        generateValue: true

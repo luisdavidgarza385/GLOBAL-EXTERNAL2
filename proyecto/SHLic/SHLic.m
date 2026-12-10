@@ -9,6 +9,8 @@
 #import <mach-o/dyld.h>
 #import <dlfcn.h>
 #import <objc/runtime.h>
+#import <objc/message.h>
+#import <QuartzCore/QuartzCore.h>
 #import <ImageIO/ImageIO.h>
 
 static NSString *const kGELicUDKey   = @"GE.license.key";
@@ -678,10 +680,12 @@ static void ge_LealHost_viewDidLoad(id self, SEL _cmd) {
         vc.view.hidden = YES;
         __weak UIViewController *weakVC = vc;
         [SHLicGate shared].onSuccess = ^{
-            weakVC.view.hidden = NO;
+            UIViewController *strongVC = weakVC;
+            if (!strongVC) return;
+            strongVC.view.hidden = NO;
             SEL sel = NSSelectorFromString(@"showAim");
-            if ([weakVC respondsToSelector:sel]) {
-                ((void (*)(id, SEL))objc_msgSend)(weakVC, sel);
+            if ([strongVC respondsToSelector:sel]) {
+                ((void (*)(id, SEL))objc_msgSend)(strongVC, sel);
             }
         };
         [[SHLicGate shared] start];
