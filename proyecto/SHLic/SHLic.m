@@ -38,8 +38,8 @@ static UIImage *GEAnimatedGIFNamed(NSString *name) {
             CGImageRelease(imgRef);
         }
         NSDictionary *props = (__bridge_transfer NSDictionary *)CGImageSourceCopyPropertiesAtIndex(src, i, NULL);
-        NSDictionary *gif = props[(NSString *)kCGImagePropertyGIFDictionary];
-        NSNumber *delay = gif[(NSString *)kCGImagePropertyGIFUnclampedDelayTime] ?: gif[(NSString *)kCGImagePropertyGIFDelayTime];
+        NSDictionary *gif = props[(__bridge NSString *)kCGImagePropertyGIFDictionary];
+        NSNumber *delay = gif[(__bridge NSString *)kCGImagePropertyGIFUnclampedDelayTime] ?: gif[(__bridge NSString *)kCGImagePropertyGIFDelayTime];
         NSTimeInterval dt = delay ? [delay doubleValue] : 0.08;
         if (dt < 0.02) dt = 0.08;
         totalDuration += dt;
@@ -463,9 +463,9 @@ static BOOL GEVerifyBundleIntegrity(void) {
     CAGradientLayer *grad = [CAGradientLayer layer];
     grad.frame = CGRectMake(0, 0, w, h);
     grad.colors = @[
-        (id)[UIColor colorWithRed:0.01 green:0.06 blue:0.15 alpha:0.86].CGColor,
-        (id)[UIColor colorWithRed:0.00 green:0.18 blue:0.35 alpha:0.78].CGColor,
-        (id)[UIColor colorWithRed:0.01 green:0.04 blue:0.10 alpha:0.95].CGColor
+        (__bridge id)[UIColor colorWithRed:0.01 green:0.06 blue:0.15 alpha:0.86].CGColor,
+        (__bridge id)[UIColor colorWithRed:0.00 green:0.18 blue:0.35 alpha:0.78].CGColor,
+        (__bridge id)[UIColor colorWithRed:0.01 green:0.04 blue:0.10 alpha:0.95].CGColor
     ];
     [vc.view.layer addSublayer:grad];
 

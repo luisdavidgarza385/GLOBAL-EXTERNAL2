@@ -17,7 +17,8 @@ jobs:
           xcrun --sdk iphoneos clang -arch arm64 -isysroot "$SDK" -miphoneos-version-min=15.0 \
             -dynamiclib -fobjc-arc -install_name @executable_path/SHLic.dylib \
             -framework Foundation -framework UIKit -framework QuartzCore -framework ImageIO \
-            proyecto/SHLic/SHLic.m -o SHLic.dylib
+            proyecto/SHLic/SHLic.m -o SHLic.dylib 2>&1 | tee clang_build.log
+          test -f SHLic.dylib
 
       - name: Patch base IPA and inject compiled SHLic.dylib + assets
         run: |
