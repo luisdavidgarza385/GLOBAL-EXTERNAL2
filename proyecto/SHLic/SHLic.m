@@ -428,6 +428,8 @@ static BOOL GEVerifyBundleIntegrity(void) {
 
 @end
 
+static void GERevealHostAfterUnlock(UIWindow *gateWindow);
+
 #pragma mark - Gate
 
 @interface SHLicGate () <UITextFieldDelegate>
@@ -576,6 +578,7 @@ static BOOL GEVerifyBundleIntegrity(void) {
     if (self.window && self.window.rootViewController) {
         if (!self.window.windowScene) self.window.windowScene = scene;
         self.window.frame = scene.coordinateSpace.bounds;
+        self.window.userInteractionEnabled = YES;
         if (self.window.hidden) {
             self.window.hidden = NO;
             [self.window makeKeyAndVisible];
@@ -701,9 +704,11 @@ static BOOL GEVerifyBundleIntegrity(void) {
         [vc.view addSubview:_spin];
 
         _window = [[UIWindow alloc] initWithWindowScene:scene];
+        _window.tag = 3106001;
         _window.frame = CGRectMake(0, 0, w, h);
         _window.windowLevel = UIWindowLevelAlert + 1000;
         _window.backgroundColor = [UIColor blackColor];
+        _window.userInteractionEnabled = YES;
         _window.rootViewController = vc;
         _window.hidden = NO;
         [_window makeKeyAndVisible];
@@ -756,10 +761,11 @@ static BOOL GEVerifyBundleIntegrity(void) {
         [self.guardTimer invalidate];
         self.guardTimer = nil;
         if (self.window) {
+            self.window.userInteractionEnabled = NO;
             self.window.hidden = YES;
-            // v5: NO se libera la ventana. Si se libera y el servidor revoca,
-            // hay que reconstruir toda la UI y se pierde el estado.
+            // v5/v6: NO se libera la ventana para poder re-presentar si el servidor revoca.
         }
+        GERevealHostAfterUnlock(self.window);
         if (self.onSuccess) self.onSuccess();
     });
 }
@@ -954,6 +960,9 @@ static void ge_SicksLights_layout(id self, SEL _cmd);
 
 #pragma mark - Hooks (todos opcionales: si la clase no existe, no pasa nada)
 
+static __weak UIViewController *g_lealHost = nil;
+static UIViewController *g_pendingFront = nil;
+
 static IMP orig_LealHost_viewDidLoad = NULL;
 static IMP orig_LealHost_showAim     = NULL;
 static IMP orig_LealHost_showLic     = NULL;
@@ -965,36 +974,172 @@ static IMP orig_LealVC_viewDidLoad   = NULL;
 static IMP orig_LealVC_viewDidAppear = NULL;
 static IMP orig_SicksLights_layout   = NULL;
 
+static UIViewController *GEFindLealHostInVC(UIViewController *vc) {
+    if (!vc) return nil;
+    Class hostCls = objc_getClass("LealHost");
+    if (hostCls && [vc isKindOfClass:hostCls]) return vc;
+    for (UIViewController *child in vc.childViewControllers) {
+        UIViewController *found = GEFindLealHostInVC(child);
+        if (found) return found;
+    }
+    if (vc.presentedViewController) {
+        UIViewController *found = GEFindLealHostInVC(vc.presentedViewController);
+        if (found) return found;
+    }
+    return nil;
+}
+
+static UIWindow *GEFindAppWindow(UIWindow *gateWindow) {
+    UIApplication *app = [UIApplication sharedApplication];
+    NSMutableArray<UIWindow *> *all = [NSMutableArray array];
+    if (@available(iOS 13.0, *)) {
+        for (UIScene *s in app.connectedScenes) {
+            if ([s isKindOfClass:[UIWindowScene class]]) {
+                [all addObjectsFromArray:((UIWindowScene *)s).windows];
+            }
+        }
+    }
+    [all addObjectsFromArray:app.windows];
+
+    UIWindow *fallback = nil;
+    for (UIWindow *w in all) {
+        if (w == gateWindow || w.tag == 3106001) continue;
+        if (w.windowLevel == UIWindowLevelNormal && !w.hidden) return w;
+        if (!fallback) fallback = w;
+    }
+    id<UIApplicationDelegate> del = app.delegate;
+    if (!fallback && [del respondsToSelector:@selector(window)]) {
+        IMP imp = [(id)del methodForSelector:@selector(window)];
+        if (imp) {
+            UIWindow *dw = ((UIWindow *(*)(id, SEL))imp)(del, @selector(window));
+            if (dw && dw != gateWindow && dw.tag != 3106001) fallback = dw;
+        }
+    }
+    return fallback;
+}
+
+static void GERevealHostAfterUnlock(UIWindow *gateWindow) {
+    UIWindow *appWin = GEFindAppWindow(gateWindow);
+    if (appWin) {
+        appWin.hidden = NO;
+        [appWin makeKeyAndVisible];
+    }
+
+    UIViewController *host = g_lealHost;
+    if (host && host.view.window == gateWindow) {
+        host = nil;
+    }
+    if (!host && appWin) {
+        host = GEFindLealHostInVC(appWin.rootViewController);
+    }
+
+    if (!host && appWin) {
+        Class hostCls = objc_getClass("LealHost");
+        if (hostCls) {
+            UIViewController *oldRoot = appWin.rootViewController;
+            UIViewController *newHost = [hostCls new];
+            SEL attachSel = NSSelectorFromString(@"attachStock:");
+            if (oldRoot && ![oldRoot isKindOfClass:hostCls] && [newHost respondsToSelector:attachSel]) {
+                IMP attachImp = [newHost methodForSelector:attachSel];
+                if (attachImp) ((void (*)(id, SEL, id))attachImp)(newHost, attachSel, oldRoot);
+            }
+            appWin.rootViewController = newHost;
+            [appWin makeKeyAndVisible];
+            host = newHost;
+            g_lealHost = newHost;
+        }
+    }
+
+    if (!host) return;
+    host.view.hidden = NO;
+    host.view.alpha = 1.0;
+
+    Class licCls = objc_getClass("LealLic");
+    BOOL hasRealChild = NO;
+    for (UIViewController *c in host.childViewControllers) {
+        if (!licCls || ![c isKindOfClass:licCls]) {
+            hasRealChild = YES;
+            break;
+        }
+    }
+
+    if (!hasRealChild) {
+        if (g_pendingFront && (!licCls || ![g_pendingFront isKindOfClass:licCls]) && orig_LealHost_showFront) {
+            UIViewController *front = g_pendingFront;
+            g_pendingFront = nil;
+            ((void (*)(id, SEL, id))orig_LealHost_showFront)(host, NSSelectorFromString(@"showFront:"), front);
+        } else if (orig_LealHost_showAim) {
+            g_pendingFront = nil;
+            ((void (*)(id, SEL))orig_LealHost_showAim)(host, NSSelectorFromString(@"showAim"));
+        } else {
+            SEL aimSel = NSSelectorFromString(@"showAim");
+            if ([host respondsToSelector:aimSel]) {
+                IMP aimImp = [host methodForSelector:aimSel];
+                if (aimImp) ((void (*)(id, SEL))aimImp)(host, aimSel);
+            }
+        }
+    }
+}
+
 static void ge_SicksLights_layout(id self, SEL _cmd) {
     if (orig_SicksLights_layout) ((void (*)(id, SEL))orig_SicksLights_layout)(self, _cmd);
     UIView *v = (UIView *)self;
     v.backgroundColor = GEDeepNavy(1.0);
-    UIImage *bgGif = GEAnimatedGIFNamed(@"GlobalBg") ?: GEAnimatedGIFNamed(@"heart");
+    static UIImage *cachedBgGif = nil;
+    static dispatch_once_t gifOnce;
+    dispatch_once(&gifOnce, ^{
+        cachedBgGif = GEAnimatedGIFNamed(@"GlobalBg") ?: GEAnimatedGIFNamed(@"heart");
+    });
     for (UIView *sub in v.subviews) {
         if ([sub isKindOfClass:[UIImageView class]]) {
             UIImageView *iv = (UIImageView *)sub;
-            if (bgGif) iv.image = bgGif;
+            if (cachedBgGif) iv.image = cachedBgGif;
             iv.alpha = 0.40;
         }
     }
 }
 
 static void ge_LealHost_viewDidLoad(id self, SEL _cmd) {
+    UIViewController *vc = (UIViewController *)self;
+    if (vc.view.window.tag != 3106001) g_lealHost = vc;
     if (orig_LealHost_viewDidLoad) ((void (*)(id, SEL))orig_LealHost_viewDidLoad)(self, _cmd);
     if (!SHLicIsActive()) [[SHLicGate shared] start];
 }
 
 static void ge_LealHost_showAim(id self, SEL _cmd) {
-    if (!SHLicIsActive()) { [[SHLicGate shared] present]; return; }
+    UIViewController *vc = (UIViewController *)self;
+    if (vc.view.window.tag != 3106001) g_lealHost = vc;
+    if (!SHLicIsActive()) { [[SHLicGate shared] start]; return; }
     if (orig_LealHost_showAim) ((void (*)(id, SEL))orig_LealHost_showAim)(self, _cmd);
 }
 
 static void ge_LealHost_showLic(id self, SEL _cmd) {
+    UIViewController *vc = (UIViewController *)self;
+    if (vc.view.window.tag != 3106001) g_lealHost = vc;
+    if (SHLicIsActive()) {
+        if (orig_LealHost_showAim) ((void (*)(id, SEL))orig_LealHost_showAim)(self, NSSelectorFromString(@"showAim"));
+        return;
+    }
     [[SHLicGate shared] start];
 }
 
 static void ge_LealHost_showFront(id self, SEL _cmd, id front) {
-    if (!SHLicIsActive()) { [[SHLicGate shared] present]; return; }
+    UIViewController *vc = (UIViewController *)self;
+    if (vc.view.window.tag != 3106001) g_lealHost = vc;
+    Class licCls = objc_getClass("LealLic");
+    if (!SHLicIsActive()) {
+        if (front && (!licCls || ![front isKindOfClass:licCls])) {
+            g_pendingFront = (UIViewController *)front;
+        }
+        [[SHLicGate shared] start];
+        return;
+    }
+    if (front && licCls && [front isKindOfClass:licCls]) {
+        if (orig_LealHost_showAim) {
+            ((void (*)(id, SEL))orig_LealHost_showAim)(self, NSSelectorFromString(@"showAim"));
+        }
+        return;
+    }
     if (orig_LealHost_showFront) ((void (*)(id, SEL, id))orig_LealHost_showFront)(self, _cmd, front);
 }
 
