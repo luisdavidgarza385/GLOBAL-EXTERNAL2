@@ -81,7 +81,7 @@ jobs:
           echo "--- LC_LOAD_DYLIB finales ---"
           otool -L "$APP/${APP_NAME}" | grep -E "SHLic|LealAIM" || true
 
-      - name: 5 · Re-firmar (necesario: se tocó el binario principal)
+      - name: "5 · Re-firmar (necesario: se tocó el binario principal)"
         run: |
           APP=_unpack/Payload/${APP_NAME}.app
           ENT="proyecto/entitlements.plist"
