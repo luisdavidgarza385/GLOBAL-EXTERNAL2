@@ -34,7 +34,7 @@ const loginAttempts = new Map();
 const rateBuckets = new Map();
 const revokedTokens = new Set();
 
-const DEFAULT_IPA_URL = "https://raw.githubusercontent.com/luisdavidgarza385/GLOBAL-EXTERNAL2/main/downloads/Global_External_v5_SHLic.ipa";
+const DEFAULT_IPA_URL = "https://raw.githubusercontent.com/luisdavidgarza385/GLOBAL-EXTERNAL2/main/downloads/Global_External_v5_SHLic_v3.ipa";
 
 const DEFAULT_VIP = {
   certUrl: "https://www.mediafire.com/file/4fceb5ww0a6ewal/signed_khoindvn_fullchain_new.mobileconfig/file",
@@ -63,10 +63,12 @@ const DEFAULT_VIP = {
 function normalizeVip(raw) {
   const v = raw && typeof raw === "object" ? raw : {};
   const rawIpa = typeof v.ipaUrl === "string" ? v.ipaUrl.trim() : "";
-  const isOldPlaceholder = rawIpa === "https://github.com/luisdavidgarza385/GLOBAL-EXTERNAL2/actions";
+  const isOldDefault =
+    rawIpa === "https://github.com/luisdavidgarza385/GLOBAL-EXTERNAL2/actions" ||
+    rawIpa === "https://raw.githubusercontent.com/luisdavidgarza385/GLOBAL-EXTERNAL2/main/downloads/Global_External_v5_SHLic.ipa";
   return {
     certUrl: typeof v.certUrl === "string" && v.certUrl.trim() ? v.certUrl.trim() : DEFAULT_VIP.certUrl,
-    ipaUrl: rawIpa && !isOldPlaceholder ? rawIpa : DEFAULT_VIP.ipaUrl,
+    ipaUrl: rawIpa && !isOldDefault ? rawIpa : DEFAULT_VIP.ipaUrl,
     esignList: Array.isArray(v.esignList) && v.esignList.length ? v.esignList : DEFAULT_VIP.esignList.map((x) => ({ ...x })),
   };
 }
