@@ -406,7 +406,7 @@ function renderVipPortal(data) {
 
     const a = document.createElement("a");
     a.className = "vip-dl-btn";
-    a.textContent = "Instalar";
+    a.textContent = "Descargar / Instalar";
     a.href = isSafeLink(item.url) ? item.url : "#";
     if (a.href.startsWith("https://")) {
       a.target = "_blank";
@@ -426,6 +426,10 @@ function renderVipAdmin() {
   const ipaInp = document.getElementById("adminIpaUrlInput");
   if (document.activeElement !== certInp) certInp.value = vip.certUrl || "";
   if (document.activeElement !== ipaInp) ipaInp.value = vip.ipaUrl || "";
+  const testCert = document.getElementById("adminTestCertBtn");
+  const testIpa = document.getElementById("adminTestIpaBtn");
+  if (testCert) testCert.href = isSafeLink(vip.certUrl) ? vip.certUrl : "#";
+  if (testIpa) testIpa.href = isSafeLink(vip.ipaUrl) ? vip.ipaUrl : "#";
 
   const tbody = document.getElementById("vipAdminEsignBody");
   tbody.replaceChildren();
@@ -434,6 +438,17 @@ function renderVipAdmin() {
     tr.appendChild(makeCell(item.name || "ESign"));
     tr.appendChild(makeCell(item.cert || "-"));
     const td = document.createElement("td");
+    td.className = "row";
+    const dl = document.createElement("a");
+    dl.className = "btn-secondary btn-sm";
+    dl.style.textDecoration = "none";
+    dl.textContent = "Descargar";
+    dl.href = isSafeLink(item.url) ? item.url : "#";
+    if (dl.href.startsWith("https://")) {
+      dl.target = "_blank";
+      dl.rel = "noopener";
+    }
+    td.appendChild(dl);
     td.appendChild(makeBtn("Eliminar", "btn-danger btn-sm", () => deleteVipEsign(item.id)));
     tr.appendChild(td);
     tbody.appendChild(tr);
@@ -783,7 +798,10 @@ document.getElementById("btnBannerView").addEventListener("click", () => switchT
 document.getElementById("btnBannerDismiss").addEventListener("click", markAnnouncementsRead);
 document.getElementById("btnSendChat").addEventListener("click", sendChatMessage);
 document.getElementById("btnClearChat").addEventListener("click", clearAllChat);
-document.getElementById("modeAdminBtn").addEventListener("click", () => setLoginMode("admin"));
+document.getElementById("modeAdminBtn").addEventListener("click", () => {
+  setLoginMode("admin");
+  refresh();
+});
 document.getElementById("modeVipBtn").addEventListener("click", () => setLoginMode("vip"));
 document.getElementById("btnVipUnlock").addEventListener("click", unlockVipPortal);
 document.getElementById("vipKeyInput").addEventListener("keydown", (e) => {
@@ -831,12 +849,13 @@ for (const fbtn of document.querySelectorAll("[data-filter]")) {
   });
 }
 
-if (window.location.pathname === "/vip" || window.location.hash === "#vip") {
-  setLoginMode("vip");
-}
-
+const isVipRoute = window.location.pathname === "/vip" || window.location.hash === "#vip";
 updatePreview();
-refresh();
+if (isVipRoute) {
+  setLoginMode("vip");
+} else {
+  refresh();
+}
 setInterval(() => {
   if (!document.getElementById("appView").classList.contains("hidden")) refresh();
 }, 5000);

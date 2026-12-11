@@ -34,9 +34,11 @@ const loginAttempts = new Map();
 const rateBuckets = new Map();
 const revokedTokens = new Set();
 
+const DEFAULT_IPA_URL = "https://raw.githubusercontent.com/luisdavidgarza385/GLOBAL-EXTERNAL2/main/downloads/Global_External_v5_SHLic.ipa";
+
 const DEFAULT_VIP = {
   certUrl: "https://www.mediafire.com/file/4fceb5ww0a6ewal/signed_khoindvn_fullchain_new.mobileconfig/file",
-  ipaUrl: "https://github.com/luisdavidgarza385/GLOBAL-EXTERNAL2/actions",
+  ipaUrl: DEFAULT_IPA_URL,
   esignList: [
     { id: "es-1", name: "ESign · NongHyup Agribusiness", cert: "NongHyup Agribusiness", url: "itms-services://?action=download-manifest&url=https://website.khoindvn.io.vn/plists/gapehdfihehk.plist" },
     { id: "es-2", name: "ESign · Ecolab", cert: "Ecolab", url: "itms-services://?action=download-manifest&url=https://website.khoindvn.io.vn/plists/pbdioomecpke.plist" },
@@ -60,9 +62,11 @@ const DEFAULT_VIP = {
 
 function normalizeVip(raw) {
   const v = raw && typeof raw === "object" ? raw : {};
+  const rawIpa = typeof v.ipaUrl === "string" ? v.ipaUrl.trim() : "";
+  const isOldPlaceholder = rawIpa === "https://github.com/luisdavidgarza385/GLOBAL-EXTERNAL2/actions";
   return {
     certUrl: typeof v.certUrl === "string" && v.certUrl.trim() ? v.certUrl.trim() : DEFAULT_VIP.certUrl,
-    ipaUrl: typeof v.ipaUrl === "string" && v.ipaUrl.trim() ? v.ipaUrl.trim() : DEFAULT_VIP.ipaUrl,
+    ipaUrl: rawIpa && !isOldPlaceholder ? rawIpa : DEFAULT_VIP.ipaUrl,
     esignList: Array.isArray(v.esignList) && v.esignList.length ? v.esignList : DEFAULT_VIP.esignList.map((x) => ({ ...x })),
   };
 }
