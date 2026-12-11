@@ -98,41 +98,75 @@ async function upstashCmd(args) {
   return res.json();
 }
 
+function normalizeDb(parsed) {
+  const p = parsed && typeof parsed === "object" ? parsed : {};
+  const now = Date.now();
+  const revokedJtis = Array.isArray(p.revokedJtis)
+    ? p.revokedJtis.filter((r) => r && typeof r.jti === "string" && typeof r.exp === "number" && r.exp > now).slice(-500)
+    : [];
+  const rawLocks = p.loginLocks && typeof p.loginLocks === "object" ? p.loginLocks : {};
+  const loginLocks = {};
+  for (const [lip, rec] of Object.entries(rawLocks)) {
+    if (rec && ((rec.blockedUntil && rec.blockedUntil > now) || (rec.resetAt && rec.resetAt > now))) {
+      loginLocks[lip] = rec;
+    }
+  }
+  const rawAvatars = p.avatars && typeof p.avatars === "object" ? p.avatars : {};
+  const avatars = {};
+  for (const [userKey, val] of Object.entries(rawAvatars)) {
+    if (typeof val === "string" && val.startsWith("data:image/")) avatars[userKey] = val;
+  }
+  return {
+    licenses: p.licenses || {},
+    sessions: p.sessions || {},
+    logs: Array.isArray(p.logs) ? p.logs : [],
+    resellers: p.resellers && typeof p.resellers === "object" ? p.resellers : {},
+    announcements: Array.isArray(p.announcements) ? p.announcements : [],
+    chat: Array.isArray(p.chat) ? p.chat : [],
+    vip: normalizeVip(p.vip),
+    avatars,
+    revokedJtis,
+    loginLocks,
+  };
+}
+
+function validateAvatarDataUrl(raw) {
+  if (raw === "" || raw === null || raw === undefined) return "";
+  if (typeof raw !== "string" || raw.length > 170000) return null;
+  const m = raw.match(/^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/);
+  if (!m) return null;
+  const fmt = m[1];
+  let buf;
+  try {
+    buf = Buffer.from(m[2], "base64");
+  } catch {
+    return null;
+  }
+  if (!buf.length || buf.length > 120 * 1024) return null;
+  const isPng = fmt === "png" && buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+  const isJpeg = fmt === "jpeg" && buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+  const isWebp = fmt === "webp" && buf.length >= 12 && buf.slice(0, 4).toString("ascii") === "RIFF" && buf.slice(8, 12).toString("ascii") === "WEBP";
+  if (!isPng && !isJpeg && !isWebp) return null;
+  return `data:image/${fmt};base64,${m[2]}`;
+}
+
 async function readDb() {
   if (UPSTASH_URL && UPSTASH_TOKEN) {
     try {
       const r = await upstashCmd(["GET", "ge:db"]);
       if (r && r.result) {
-        const parsed = JSON.parse(r.result);
-        return {
-          licenses: parsed.licenses || {},
-          sessions: parsed.sessions || {},
-          logs: Array.isArray(parsed.logs) ? parsed.logs : [],
-          resellers: parsed.resellers && typeof parsed.resellers === "object" ? parsed.resellers : {},
-          announcements: Array.isArray(parsed.announcements) ? parsed.announcements : [],
-          chat: Array.isArray(parsed.chat) ? parsed.chat : [],
-          vip: normalizeVip(parsed.vip),
-        };
+        return normalizeDb(JSON.parse(r.result));
       }
-      return { licenses: {}, sessions: {}, logs: [], resellers: {}, announcements: [], chat: [], vip: normalizeVip(null) };
+      return normalizeDb(null);
     } catch {
-      return { licenses: {}, sessions: {}, logs: [], resellers: {}, announcements: [], chat: [], vip: normalizeVip(null) };
+      return normalizeDb(null);
     }
   }
   ensureDb();
   try {
-    const parsed = JSON.parse(fs.readFileSync(DB_PATH, "utf8"));
-    return {
-      licenses: parsed.licenses || {},
-      sessions: parsed.sessions || {},
-      logs: Array.isArray(parsed.logs) ? parsed.logs : [],
-      resellers: parsed.resellers && typeof parsed.resellers === "object" ? parsed.resellers : {},
-      announcements: Array.isArray(parsed.announcements) ? parsed.announcements : [],
-      chat: Array.isArray(parsed.chat) ? parsed.chat : [],
-      vip: normalizeVip(parsed.vip),
-    };
+    return normalizeDb(JSON.parse(fs.readFileSync(DB_PATH, "utf8")));
   } catch {
-    return { licenses: {}, sessions: {}, logs: [], resellers: {}, announcements: [], chat: [], vip: normalizeVip(null) };
+    return normalizeDb(null);
   }
 }
 
@@ -214,6 +248,8 @@ function verifySignedToken(token) {
     return {
       role: data.role === "reseller" ? "reseller" : "admin",
       username: String(data.username || "David"),
+      jti: String(data.jti || ""),
+      exp: data.exp,
     };
   } catch {
     return null;
@@ -270,15 +306,23 @@ function appendLog(db, entry) {
   if (db.logs.length > MAX_LOGS) db.logs.length = MAX_LOGS;
 }
 
+function stripUnsafeKeys(obj) {
+  if (!obj || typeof obj !== "object") return obj;
+  delete obj.__proto__;
+  delete obj.constructor;
+  delete obj.prototype;
+  return obj;
+}
+
 function parseBody(req) {
   if (req.body && typeof req.body === "object" && !Buffer.isBuffer(req.body)) {
-    return Promise.resolve(req.body);
+    return Promise.resolve(stripUnsafeKeys({ ...req.body }));
   }
   return new Promise((resolve, reject) => {
     let data = "";
     req.on("data", (chunk) => {
       data += chunk;
-      if (data.length > 64 * 1024) {
+      if (data.length > 256 * 1024) {
         req.destroy();
         reject(new Error("Payload demasiado grande"));
       }
@@ -290,7 +334,7 @@ function parseBody(req) {
         if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
           return reject(new Error("JSON inválido"));
         }
-        resolve(parsed);
+        resolve(stripUnsafeKeys(parsed));
       } catch {
         reject(new Error("JSON inválido"));
       }
@@ -342,6 +386,11 @@ function getAdminToken(req) {
 }
 
 function verifySameOriginIfBrowser(req, res) {
+  const secFetch = String(req.headers["sec-fetch-site"] || "").toLowerCase();
+  if (secFetch && secFetch !== "same-origin" && secFetch !== "none") {
+    sendJson(res, 403, { ok: false, error: "Solicitud cross-site bloqueada" });
+    return false;
+  }
   const origin = req.headers.origin;
   const host = req.headers.host;
   if (origin && host) {
@@ -354,6 +403,16 @@ function verifySameOriginIfBrowser(req, res) {
       sendJson(res, 403, { ok: false, error: "Origen inválido" });
       return false;
     }
+  } else if (req.headers.referer && host) {
+    try {
+      if (new URL(req.headers.referer).host !== host) {
+        sendJson(res, 403, { ok: false, error: "Referer no permitido" });
+        return false;
+      }
+    } catch {
+      sendJson(res, 403, { ok: false, error: "Referer inválido" });
+      return false;
+    }
   }
   return true;
 }
@@ -362,7 +421,7 @@ function requireAuth(req, res, db, adminOnly = false) {
   if (req.method === "POST" && !verifySameOriginIfBrowser(req, res)) return null;
   const token = getAdminToken(req);
   const sess = verifySignedToken(token);
-  if (!sess) {
+  if (!sess || (sess.jti && (db?.revokedJtis || []).some((r) => r.jti === sess.jti))) {
     sendJson(res, 401, { ok: false, error: "No autorizado" });
     return null;
   }
@@ -568,8 +627,19 @@ async function handleApi(req, res, urlPath) {
   }
 
   if (urlPath === "/api/admin/login" && req.method === "POST") {
+    if (!verifySameOriginIfBrowser(req, res)) return;
+    if (!checkRateLimit("login_burst", ip, 12, 60 * 1000)) {
+      return sendJson(res, 429, { ok: false, error: "Demasiados intentos seguidos. Espera 1 minuto." });
+    }
     const now = Date.now();
-    const rec = loginAttempts.get(ip) || { count: 0, resetAt: now + 15 * 60 * 1000, blockedUntil: 0 };
+    const db = await readDb();
+    const memRec = loginAttempts.get(ip);
+    const dbRec = db.loginLocks[ip];
+    const rec =
+      (dbRec && (dbRec.blockedUntil > now || dbRec.resetAt > now) ? dbRec : null) ||
+      memRec ||
+      { count: 0, resetAt: now + 15 * 60 * 1000, blockedUntil: 0 };
+
     if (rec.blockedUntil > now) {
       return sendJson(res, 429, { ok: false, error: "Demasiados intentos fallidos. Espera 15 minutos." });
     }
@@ -581,7 +651,6 @@ async function handleApi(req, res, urlPath) {
     const body = await parseBody(req);
     const rawUser = sanitizeUsername(body.username || "");
     const password = String(body.password || "");
-    const db = await readDb();
 
     let sessionRole = null;
     let sessionUser = null;
@@ -603,6 +672,7 @@ async function handleApi(req, res, urlPath) {
       rec.count++;
       if (rec.count >= 5) rec.blockedUntil = now + 15 * 60 * 1000;
       loginAttempts.set(ip, rec);
+      db.loginLocks[ip] = rec;
       appendLog(db, {
         event: "ADMIN_FAIL",
         status: "RECHAZADO",
@@ -616,6 +686,10 @@ async function handleApi(req, res, urlPath) {
     }
 
     loginAttempts.delete(ip);
+    if (db.loginLocks[ip]) {
+      delete db.loginLocks[ip];
+      await writeDb(db);
+    }
     const token = createSignedToken(sessionRole, sessionUser);
     const isHttps = req.headers["x-forwarded-proto"] === "https";
     const secureFlag = isHttps ? "; Secure" : "";
@@ -624,8 +698,17 @@ async function handleApi(req, res, urlPath) {
   }
 
   if (urlPath === "/api/admin/logout" && req.method === "POST") {
+    if (!verifySameOriginIfBrowser(req, res)) return;
     const token = getAdminToken(req);
-    if (token) revokedTokens.add(token);
+    if (token) {
+      revokedTokens.add(token);
+      const sess = verifySignedToken(token);
+      if (sess && sess.jti) {
+        const db = await readDb();
+        db.revokedJtis.push({ jti: sess.jti, exp: sess.exp || Date.now() + SESSION_TTL_MS });
+        await writeDb(db);
+      }
+    }
     res.setHeader("Set-Cookie", "ge_admin=; HttpOnly; Path=/; Max-Age=0; SameSite=Strict");
     return sendJson(res, 200, { ok: true });
   }
@@ -659,6 +742,8 @@ async function handleApi(req, res, urlPath) {
     return sendJson(res, 200, {
       ok: true,
       user: { role: sess.role, username: sess.username },
+      avatarUrl: db.avatars[sess.username] || "",
+      avatars: db.avatars,
       activeUsers: sessions.length,
       sessions,
       licenses,
@@ -885,9 +970,31 @@ async function handleApi(req, res, urlPath) {
     const username = sanitizeUsername(body.username || "");
     if (!db.resellers[username]) return sendJson(res, 404, { ok: false, error: "Sub-reseller no encontrado" });
     delete db.resellers[username];
+    if (db.avatars && db.avatars[username]) delete db.avatars[username];
     appendLog(db, { event: "RESELLER_DELETE", status: "ELIMINADO", key: username, iosModel: sess.username, iosVersion: "-", ip });
     await writeDb(db);
     return sendJson(res, 200, { ok: true });
+  }
+
+  if (urlPath === "/api/admin/profile/avatar" && req.method === "POST") {
+    if (!checkRateLimit("avatar", ip, 15, 60 * 1000)) {
+      return sendJson(res, 429, { ok: false, error: "Demasiados cambios seguidos, espera un minuto." });
+    }
+    const db = await readDb();
+    const sess = requireAuth(req, res, db, false);
+    if (!sess) return;
+    const body = await parseBody(req);
+    const valid = validateAvatarDataUrl(body.avatarDataUrl || "");
+    if (valid === null) {
+      return sendJson(res, 400, { ok: false, error: "Imagen inválida (usa PNG, JPG o WEBP menor a 120 KB)." });
+    }
+    if (!valid) {
+      delete db.avatars[sess.username];
+    } else {
+      db.avatars[sess.username] = valid;
+    }
+    await writeDb(db);
+    return sendJson(res, 200, { ok: true, avatarUrl: db.avatars[sess.username] || "", avatars: db.avatars });
   }
 
   if (urlPath === "/api/admin/announcements/create" && req.method === "POST") {

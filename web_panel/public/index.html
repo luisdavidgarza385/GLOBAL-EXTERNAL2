@@ -375,16 +375,54 @@
     }
 
     .user-avatar {
-      width: 32px;
-      height: 32px;
-      border-radius: 9px;
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
       background: linear-gradient(135deg, #0ea5e9, #2563eb);
       color: #fff;
-      font-size: 13px;
+      font-size: 14px;
       font-weight: 700;
       display: grid;
       place-items: center;
       flex-shrink: 0;
+      overflow: hidden;
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      cursor: pointer;
+    }
+    .user-avatar img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .avatar-actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+    .avatar-btn {
+      padding: 4px 8px;
+      border-radius: 7px;
+      font-size: 11px;
+      font-weight: 600;
+      background: rgba(14, 165, 233, 0.14);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      color: #bae6fd;
+      cursor: pointer;
+    }
+    .avatar-btn:hover { background: rgba(14, 165, 233, 0.28); color: #fff; }
+    .avatar-btn-del {
+      background: rgba(239, 68, 68, 0.14);
+      border-color: rgba(239, 68, 68, 0.3);
+      color: #fca5a5;
+    }
+    .chat-avatar {
+      width: 20px;
+      height: 20px;
+      border-radius: 6px;
+      object-fit: cover;
+      border: 1px solid rgba(56, 189, 248, 0.35);
     }
 
     .user-meta { min-width: 0; flex: 1; }
@@ -1186,12 +1224,18 @@
 
       <div class="sidebar-foot">
         <div class="user-chip">
-          <div class="user-avatar" id="userAvatar">D</div>
+          <div class="user-avatar" id="userAvatar" title="Cambiar foto de perfil">D</div>
           <div class="user-meta">
             <div class="user-name" id="userDisplayName">David</div>
             <div class="user-role" id="roleSubtitle">Administrador</div>
           </div>
+          <div class="avatar-actions">
+            <button id="btnPickAvatar" type="button" class="avatar-btn" title="Subir imagen de perfil">Foto</button>
+            <button id="btnClearAvatar" type="button" class="avatar-btn avatar-btn-del hidden" title="Quitar imagen">✕</button>
+          </div>
+          <input id="avatarFileInput" type="file" accept="image/png,image/jpeg,image/webp" class="hidden" />
         </div>
+        <div id="avatarToast" class="muted-sub" style="padding:0 4px"></div>
         <a href="https://wa.me/+50232509982" target="_blank" rel="noopener" class="wa-pill" style="justify-content:center;padding:9px 12px;border-radius:10px">
           WhatsApp · Soporte
         </a>

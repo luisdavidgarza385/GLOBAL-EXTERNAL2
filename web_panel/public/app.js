@@ -99,12 +99,34 @@ async function refresh() {
   renderAll();
 }
 
+function isSafeImageDataUrl(u) {
+  return typeof u === "string" && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(u);
+}
+
+function renderUserAvatar() {
+  const name = state.user?.username || "David";
+  const avEl = document.getElementById("userAvatar");
+  const clearBtn = document.getElementById("btnClearAvatar");
+  const url = state.avatarUrl || state.avatars?.[name] || "";
+  avEl.replaceChildren();
+  if (isSafeImageDataUrl(url)) {
+    const img = document.createElement("img");
+    img.src = url;
+    img.alt = name;
+    avEl.appendChild(img);
+    clearBtn.classList.remove("hidden");
+  } else {
+    avEl.textContent = name.slice(0, 1).toUpperCase();
+    clearBtn.classList.add("hidden");
+  }
+}
+
 function applyRoleUI() {
   const isAdmin = !state.user || state.user.role === "admin";
   const name = state.user?.username || "David";
   document.getElementById("userDisplayName").textContent = name;
-  document.getElementById("userAvatar").textContent = name.slice(0, 1).toUpperCase();
   document.getElementById("roleSubtitle").textContent = isAdmin ? "Administrador" : "Sub-Reseller";
+  renderUserAvatar();
   document.getElementById("navResellersBtn").classList.toggle("hidden", !isAdmin);
   document.getElementById("navVipAdminBtn").classList.toggle("hidden", !isAdmin);
   document.getElementById("btnDeleteAll").classList.toggle("hidden", !isAdmin);
@@ -569,7 +591,17 @@ function renderCommunications() {
 
       const left = document.createElement("span");
       left.className = "chat-author";
-      left.textContent = m.author || "Usuario";
+      const avData = state.avatars?.[m.author];
+      if (isSafeImageDataUrl(avData)) {
+        const avImg = document.createElement("img");
+        avImg.className = "chat-avatar";
+        avImg.src = avData;
+        avImg.alt = m.author || "";
+        left.appendChild(avImg);
+      }
+      const authorTxt = document.createElement("span");
+      authorTxt.textContent = m.author || "Usuario";
+      left.appendChild(authorTxt);
 
       const tag = document.createElement("span");
       tag.className = "role-tag " + (fromAdm ? "role-admin" : "role-reseller");
@@ -775,6 +807,58 @@ async function deleteVipEsign(id) {
   if (r.ok) await refresh();
 }
 
+function resizeAvatarToDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("No se pudo leer la imagen"));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("Formato de imagen inválido"));
+      img.onload = () => {
+        const size = 160;
+        const canvas = document.createElement("canvas");
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext("2d");
+        const side = Math.min(img.width, img.height);
+        const sx = (img.width - side) / 2;
+        const sy = (img.height - side) / 2;
+        ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+        resolve(canvas.toDataURL("image/jpeg", 0.85));
+      };
+      img.src = String(reader.result || "");
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+async function handleAvatarPicked(file) {
+  if (!file) return;
+  setMsg("Subiendo foto...", "avatarToast");
+  try {
+    const dataUrl = await resizeAvatarToDataUrl(file);
+    const r = await api("/api/admin/profile/avatar", { avatarDataUrl: dataUrl });
+    if (!r.ok) return setMsg(r.error || "No se pudo subir", "avatarToast");
+    state.avatarUrl = r.avatarUrl || "";
+    state.avatars = r.avatars || state.avatars || {};
+    renderUserAvatar();
+    renderCommunications();
+    setMsg("Foto guardada.", "avatarToast");
+  } catch (err) {
+    setMsg(err.message || "Imagen inválida", "avatarToast");
+  }
+}
+
+async function clearUserAvatar() {
+  const r = await api("/api/admin/profile/avatar", { avatarDataUrl: "" });
+  if (!r.ok) return setMsg(r.error || "Error", "avatarToast");
+  state.avatarUrl = "";
+  state.avatars = r.avatars || state.avatars || {};
+  renderUserAvatar();
+  renderCommunications();
+  setMsg("Foto quitada.", "avatarToast");
+}
+
 document.getElementById("btnLogin").addEventListener("click", adminLogin);
 document.getElementById("btnTogglePass")?.addEventListener("click", () => {
   const inp = document.getElementById("adminPass");
@@ -813,6 +897,15 @@ document.getElementById("btnVipExit").addEventListener("click", () => {
 });
 document.getElementById("btnSaveVipUrls").addEventListener("click", saveVipUrls);
 document.getElementById("btnAddEsign").addEventListener("click", addVipEsign);
+const avatarInput = document.getElementById("avatarFileInput");
+document.getElementById("btnPickAvatar").addEventListener("click", () => avatarInput.click());
+document.getElementById("userAvatar").addEventListener("click", () => avatarInput.click());
+document.getElementById("btnClearAvatar").addEventListener("click", clearUserAvatar);
+avatarInput.addEventListener("change", () => {
+  const f = avatarInput.files?.[0];
+  avatarInput.value = "";
+  handleAvatarPicked(f);
+});
 document.getElementById("chatInput").addEventListener("keydown", (e) => {
   if (e.key === "Enter") sendChatMessage();
 });
