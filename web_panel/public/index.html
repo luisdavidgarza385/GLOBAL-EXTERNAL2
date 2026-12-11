@@ -35,6 +35,8 @@
       margin: 0;
       padding: 0;
       min-height: 100vh;
+      width: 100%;
+      overflow-x: hidden;
       background-color: var(--bg);
       color: var(--text);
       -webkit-font-smoothing: antialiased;
@@ -45,7 +47,10 @@
         radial-gradient(900px 500px at 12% -8%, rgba(14, 165, 233, 0.16), transparent 65%),
         radial-gradient(750px 450px at 92% 8%, rgba(37, 99, 235, 0.15), transparent 60%),
         radial-gradient(600px 400px at 50% 100%, rgba(6, 182, 212, 0.10), transparent 70%);
-      background-attachment: fixed;
+    }
+
+    @media (min-width: 921px) {
+      body { background-attachment: fixed; }
     }
 
     .hidden { display: none !important; }
@@ -59,9 +64,10 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 20px 16px;
+      padding: 20px 14px;
       position: relative;
-      overflow: hidden;
+      overflow-x: hidden;
+      overflow-y: auto;
     }
 
     .login-bg-gif {
@@ -495,35 +501,64 @@
     @media (max-width: 920px) {
       .shell { grid-template-columns: 1fr; }
       .sidebar {
-        position: sticky;
-        top: 0;
+        position: static;
         height: auto;
-        padding: 12px 14px;
+        padding: 12px 12px 10px;
         border-right: 0;
         border-bottom: 1px solid var(--border);
+        gap: 10px;
       }
       .sb-brand {
-        padding: 0 0 10px;
-        margin-bottom: 10px;
+        padding: 0;
+        margin-bottom: 0;
+        border-bottom: 0;
       }
-      .sb-group-lbl, .sidebar-foot { display: none; }
+      .sb-brand img { width: 34px; height: 34px; }
+      .sb-brand-title { font-size: 14px; }
+      .sb-group-lbl { display: none; }
+      .sidebar-foot {
+        margin-top: 0;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+        gap: 6px;
+      }
+      .sidebar-foot .wa-pill { display: none; }
+      .user-chip { padding: 8px 10px; }
       .sidebar-nav {
         flex-direction: row;
         overflow-x: auto;
         gap: 6px;
-        padding-bottom: 2px;
+        padding: 2px 0 4px;
+        scrollbar-width: none;
         -webkit-overflow-scrolling: touch;
       }
+      .sidebar-nav::-webkit-scrollbar { display: none; }
       .nav-btn {
         width: auto;
         flex: 0 0 auto;
-        padding: 8px 12px;
-        font-size: 13px;
+        padding: 8px 11px;
+        font-size: 12.5px;
+        border-color: rgba(148, 163, 184, 0.14);
+        background: rgba(15, 23, 42, 0.55);
       }
       .nav-btn.active::before { display: none; }
-      .topbar { position: static; height: 54px; padding: 0 16px; }
+      .topbar {
+        position: static;
+        height: auto;
+        min-height: 48px;
+        padding: 10px 14px;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
       .topbar-crumb { display: none; }
-      .content { padding: 16px 14px 42px; }
+      .topbar-right { width: 100%; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+      .status-pill, .notif-pill { padding: 5px 10px; font-size: 11.5px; }
+      .content { padding: 14px 12px 44px; }
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+      .kpi-card { padding: 12px 13px; border-radius: 13px; gap: 4px; }
+      .kpi-icon { width: 26px; height: 26px; }
+      .kpi-val { font-size: 21px; }
+      .kpi-sub { display: none; }
     }
 
     /* ================= METRICS ================= */
@@ -763,8 +798,9 @@
       border: 1px solid var(--border);
       border-radius: 11px;
       padding: 0 12px;
-      min-width: 240px;
-      flex: 1;
+      min-width: 0;
+      width: 100%;
+      flex: 1 1 240px;
       max-width: 460px;
     }
 
@@ -1039,14 +1075,162 @@
     .vip-dl-btn {
       flex-shrink: 0;
       text-decoration: none;
-      padding: 8px 13px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 9px 14px;
       border-radius: 9px;
-      font-size: 12px;
+      font-size: 12.5px;
       font-weight: 600;
       background: linear-gradient(135deg, #0284c7, #0ea5e9);
       color: #fff;
     }
     .vip-dl-btn:hover { filter: brightness(1.1); }
+
+    /* ================= CREATED LICENSE CARDS & RESPONSIVE TABLES ================= */
+    .btn-copied {
+      background: rgba(16, 185, 129, 0.22) !important;
+      border: 1px solid rgba(16, 185, 129, 0.55) !important;
+      color: #6ee7b7 !important;
+    }
+    .created-list {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .created-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 11px 13px;
+      border-radius: 12px;
+      background: rgba(5, 9, 20, 0.88);
+      border: 1px solid rgba(56, 189, 248, 0.22);
+    }
+    .created-key-txt {
+      font-size: 13.5px;
+      font-weight: 650;
+      color: var(--cyan);
+      word-break: break-all;
+      user-select: all;
+      -webkit-user-select: all;
+    }
+    .created-meta {
+      font-size: 11.5px;
+      color: var(--text-muted);
+      margin-top: 3px;
+    }
+    .vip-key-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 11px 13px;
+      margin-top: 12px;
+      border-radius: 12px;
+      background: rgba(5, 9, 20, 0.88);
+      border: 1px solid rgba(56, 189, 248, 0.28);
+    }
+    .vip-cta-btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      text-decoration: none;
+      width: 100%;
+      padding: 12px 16px;
+      min-height: 44px;
+    }
+
+    @media (max-width: 760px) {
+      .table-wrap { border: 0; background: transparent; overflow: visible; }
+      table.resp-table, table.resp-table tbody { display: block; width: 100%; }
+      table.resp-table thead { display: none; }
+      table.resp-table tr {
+        display: block;
+        background: rgba(5, 9, 20, 0.86);
+        border: 1px solid var(--border);
+        border-radius: 13px;
+        padding: 12px;
+        margin-bottom: 10px;
+      }
+      table.resp-table td {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 6px 0;
+        border-bottom: 1px solid rgba(148, 163, 184, 0.08);
+        font-size: 12.5px;
+        text-align: right;
+        word-break: break-word;
+      }
+      table.resp-table td:last-child { border-bottom: 0; padding-top: 10px; }
+      table.resp-table td::before {
+        content: attr(data-label);
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--text-muted);
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        text-align: left;
+        flex-shrink: 0;
+      }
+      table.resp-table td[data-label="Clave"],
+      table.resp-table td[data-label="Usuario"],
+      table.resp-table td[data-label="Nombre"] {
+        font-weight: 700;
+        color: var(--cyan);
+        font-size: 13px;
+      }
+      table.resp-table td[data-label="Acciones"],
+      table.resp-table td[data-label="Acción"] {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 6px;
+      }
+      table.resp-table td[data-label="Acciones"] .row,
+      table.resp-table td[data-label="Acción"] .row {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 6px;
+        width: 100%;
+      }
+      table.resp-table td[data-label="Acciones"] button,
+      table.resp-table td[data-label="Acción"] button,
+      table.resp-table td[data-label="Acción"] a {
+        width: 100%;
+        min-height: 36px;
+        justify-content: center;
+      }
+      table.resp-table td[colspan] {
+        justify-content: center;
+        text-align: center;
+      }
+      table.resp-table td[colspan]::before { display: none; }
+    }
+
+    @media (max-width: 520px) {
+      .login-shell { padding: 14px 10px; align-items: flex-start; }
+      .login-card { border-radius: 20px; padding-bottom: 18px; margin: auto 0; }
+      .login-hero { padding: 22px 16px 16px; }
+      .login-logo-wrap { width: 66px; height: 66px; }
+      .mode-switch { margin: 12px 14px 0; }
+      .mode-btn { font-size: 12px; padding: 9px 6px; }
+      .login-body { padding: 16px 14px 0; gap: 12px; }
+      .login-footer { padding: 14px 14px 0; flex-wrap: wrap; justify-content: center; }
+      .vip-shell { padding: 14px 12px 44px; }
+      .vip-grid { grid-template-columns: 1fr; }
+      .vip-item { flex-direction: column; align-items: stretch; gap: 10px; }
+      .vip-dl-btn { width: 100%; padding: 10px 14px; }
+      .created-item { flex-direction: column; align-items: stretch; }
+      .created-item button { width: 100%; min-height: 40px; }
+      .chat-box { height: 50dvh; min-height: 220px; }
+      .chat-msg { max-width: 98%; }
+    }
   </style>
 </head>
 <body>
@@ -1095,7 +1279,8 @@
           <label class="field-lbl" for="vipKeyInput">Licencia de Global External</label>
           <div class="input-group">
             <svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>
-            <input id="vipKeyInput" type="text" placeholder="Pega tu licencia válida aquí" autocomplete="off" />
+            <input id="vipKeyInput" type="text" placeholder="Pega tu licencia válida aquí" autocomplete="off" style="padding-right:70px" />
+            <button id="btnVipPaste" type="button" class="eye-btn">Pegar</button>
           </div>
         </div>
         <button id="btnVipUnlock" class="btn-primary" type="button" style="width:100%;padding:12px 16px">Entrar a Descargas VIP</button>
@@ -1125,6 +1310,13 @@
           <button id="btnVipExit" type="button" class="btn-secondary btn-sm">Salir</button>
         </div>
       </div>
+      <div class="vip-key-bar">
+        <div>
+          <div style="font-size:11px;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em">Tu licencia para la app</div>
+          <div id="vipUnlockedKey" class="created-key-txt mono">-</div>
+        </div>
+        <button id="btnVipCopyKey" type="button" class="btn-secondary btn-sm">Copiar licencia</button>
+      </div>
     </div>
 
     <div class="split-grid" style="margin-bottom:18px">
@@ -1135,7 +1327,7 @@
             <p class="card-desc">Instala primero el perfil / certificado antes de abrir ESign en Safari iOS.</p>
           </div>
         </div>
-        <a id="vipCertLink" href="#" target="_blank" rel="noopener" class="btn-primary" style="text-decoration:none;width:100%;padding:12px 16px">Descargar Certificado (.mobileconfig)</a>
+        <a id="vipCertLink" href="#" target="_blank" rel="noopener" class="btn-primary vip-cta-btn">Descargar Certificado (.mobileconfig)</a>
       </div>
 
       <div class="card">
@@ -1145,7 +1337,7 @@
             <p class="card-desc">Descarga el archivo IPA oficial para firmarlo e instalarlo con ESign.</p>
           </div>
         </div>
-        <a id="vipIpaLink" href="#" target="_blank" rel="noopener" class="btn-primary" style="text-decoration:none;width:100%;padding:12px 16px">Descargar Global External IPA</a>
+        <a id="vipIpaLink" href="#" target="_blank" rel="noopener" class="btn-primary vip-cta-btn">Descargar Global External IPA</a>
       </div>
     </div>
 
@@ -1372,7 +1564,10 @@
                 <h2 class="card-title">Vista previa y entrega</h2>
                 <p class="card-desc">Formato resultante y copia rápida</p>
               </div>
-              <button id="btnCopyAllCreated" class="btn-secondary btn-sm hidden" type="button">Copiar todas</button>
+              <div class="row">
+                <button id="btnCopyDeliveryCreated" class="btn-secondary btn-sm hidden" type="button">Copiar entrega VIP</button>
+                <button id="btnCopyAllCreated" class="btn-secondary btn-sm hidden" type="button">Copiar todas</button>
+              </div>
             </div>
 
             <div class="preview-box">
@@ -1388,15 +1583,8 @@
             </div>
 
             <div id="recentCreatedWrap" class="hidden" style="margin-top:16px">
-              <div class="field-lbl" style="margin-bottom:8px">Recién generadas</div>
-              <div class="table-wrap scroll-x">
-                <table>
-                  <thead>
-                    <tr><th>Clave</th><th>Vigencia</th><th></th></tr>
-                  </thead>
-                  <tbody id="recentCreatedBody"></tbody>
-                </table>
-              </div>
+              <div class="field-lbl" style="margin-bottom:8px">Recién generadas (toca para copiar)</div>
+              <div id="recentCreatedList" class="created-list"></div>
             </div>
           </div>
         </section>
@@ -1436,7 +1624,7 @@
           </div>
 
           <div class="table-wrap scroll-x">
-            <table>
+            <table class="resp-table">
               <thead>
                 <tr>
                   <th>Clave</th>
@@ -1489,7 +1677,7 @@
               </div>
             </div>
             <div class="table-wrap scroll-x">
-              <table>
+              <table class="resp-table">
                 <thead>
                   <tr>
                     <th>Usuario</th>
@@ -1616,7 +1804,7 @@
               </div>
             </div>
             <div class="table-wrap scroll-x">
-              <table>
+              <table class="resp-table">
                 <thead>
                   <tr><th>Nombre</th><th>Certificado</th><th>Acción</th></tr>
                 </thead>
@@ -1635,7 +1823,7 @@
             </div>
           </div>
           <div class="table-wrap scroll-x">
-            <table>
+            <table class="resp-table">
               <thead>
                 <tr>
                   <th>Hora</th>

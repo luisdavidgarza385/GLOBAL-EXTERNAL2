@@ -149,9 +149,10 @@ function makeBtn(label, cls, onClick) {
   return b;
 }
 
-function makeCell(text, cls) {
+function makeCell(text, cls, label) {
   const td = document.createElement("td");
   if (cls) td.className = cls;
+  if (label) td.setAttribute("data-label", label);
   td.textContent = text;
   return td;
 }
@@ -161,9 +162,59 @@ function setMsg(txt, targetId = "actionMsg") {
   if (el) el.textContent = txt || "";
 }
 
-function copyKey(k, targetId = "licActionMsg") {
-  navigator.clipboard?.writeText(k);
-  setMsg(`Copiada: ${k}`, targetId);
+async function copyTextSafe(text) {
+  const val = String(text || "");
+  if (!val) return false;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    try {
+      await navigator.clipboard.writeText(val);
+      return true;
+    } catch {
+      // Fallback abajo para iOS Safari / webviews
+    }
+  }
+  const ta = document.createElement("textarea");
+  ta.value = val;
+  ta.setAttribute("readonly", "");
+  ta.style.position = "fixed";
+  ta.style.top = "-9999px";
+  ta.style.left = "-9999px";
+  ta.style.fontSize = "16px";
+  document.body.appendChild(ta);
+  ta.focus();
+  ta.select();
+  ta.setSelectionRange(0, val.length);
+  let ok = false;
+  try {
+    ok = document.execCommand("copy");
+  } catch {
+    ok = false;
+  }
+  document.body.removeChild(ta);
+  return ok;
+}
+
+function flashCopied(btnEl, tempText = "✓ Copiada") {
+  if (!btnEl) return;
+  const orig = btnEl.dataset.origLabel || btnEl.textContent;
+  btnEl.dataset.origLabel = orig;
+  btnEl.textContent = tempText;
+  btnEl.classList.add("btn-copied");
+  clearTimeout(btnEl._copyTimer);
+  btnEl._copyTimer = setTimeout(() => {
+    btnEl.textContent = orig;
+    btnEl.classList.remove("btn-copied");
+  }, 1800);
+}
+
+async function copyKey(k, targetId = "licActionMsg", btnEl = null) {
+  const ok = await copyTextSafe(k);
+  if (ok) {
+    flashCopied(btnEl);
+    setMsg(`Copiada: ${k}`, targetId);
+  } else {
+    setMsg("Toca y mantén sobre la clave para copiar.", targetId);
+  }
 }
 
 function updatePreview() {
@@ -190,26 +241,39 @@ function updatePreview() {
 
 function renderRecentCreated() {
   const wrap = document.getElementById("recentCreatedWrap");
-  const body = document.getElementById("recentCreatedBody");
+  const listEl = document.getElementById("recentCreatedList");
   const copyAllBtn = document.getElementById("btnCopyAllCreated");
+  const copyDeliveryBtn = document.getElementById("btnCopyDeliveryCreated");
   if (!lastCreated.length) {
     wrap.classList.add("hidden");
     copyAllBtn.classList.add("hidden");
-    body.replaceChildren();
+    copyDeliveryBtn.classList.add("hidden");
+    listEl.replaceChildren();
     return;
   }
   wrap.classList.remove("hidden");
   copyAllBtn.classList.toggle("hidden", lastCreated.length < 2);
-  body.replaceChildren();
+  copyDeliveryBtn.classList.remove("hidden");
+  listEl.replaceChildren();
   for (const c of lastCreated) {
-    const tr = document.createElement("tr");
-    tr.appendChild(makeCell(c.key, "mono"));
-    tr.appendChild(makeCell(fmtDate(c.expiresAt)));
-    const td = document.createElement("td");
-    td.style.textAlign = "right";
-    td.appendChild(makeBtn("Copiar", "btn-secondary btn-sm", () => copyKey(c.key, "actionMsg")));
-    tr.appendChild(td);
-    body.appendChild(tr);
+    const item = document.createElement("div");
+    item.className = "created-item";
+
+    const info = document.createElement("div");
+    info.style.minWidth = "0";
+    const kTxt = document.createElement("div");
+    kTxt.className = "created-key-txt mono";
+    kTxt.textContent = c.key;
+    const meta = document.createElement("div");
+    meta.className = "created-meta";
+    meta.textContent = `Vigencia: ${fmtDate(c.expiresAt)}`;
+    info.appendChild(kTxt);
+    info.appendChild(meta);
+
+    const cpBtn = makeBtn("Copiar", "btn-primary btn-sm", (e) => copyKey(c.key, "actionMsg", e.currentTarget));
+    item.appendChild(info);
+    item.appendChild(cpBtn);
+    listEl.appendChild(item);
   }
 }
 
@@ -265,18 +329,20 @@ function renderAll() {
       const expired = l.expiresAt !== "permanente" && Date.parse(l.expiresAt) <= Date.now();
       const tr = document.createElement("tr");
 
-      tr.appendChild(makeCell(l.key, "mono"));
+      tr.appendChild(makeCell(l.key, "mono", "Clave"));
 
       const tdBadge = document.createElement("td");
+      tdBadge.setAttribute("data-label", "Estado");
       const pill = document.createElement("span");
       pill.className = "pill " + (l.banned ? "pill-bad" : expired ? "pill-warn" : l.hwid ? "pill-used" : "pill-ok");
       pill.textContent = l.banned ? "Bloqueada" : expired ? "Expirada" : l.hwid ? "En uso" : "Libre";
       tdBadge.appendChild(pill);
       tr.appendChild(tdBadge);
 
-      tr.appendChild(makeCell(fmtDate(l.expiresAt)));
+      tr.appendChild(makeCell(fmtDate(l.expiresAt), "", "Expira"));
 
       const tdDev = document.createElement("td");
+      tdDev.setAttribute("data-label", "Dispositivo");
       if (l.hwid) {
         tdDev.textContent = `${l.iosModel || "iOS"} ${l.iosVersion || ""}`.trim();
         const sub = document.createElement("div");
@@ -289,14 +355,15 @@ function renderAll() {
       }
       tr.appendChild(tdDev);
 
-      tr.appendChild(makeCell(l.createdBy || "David"));
-      tr.appendChild(makeCell(l.note || "-"));
+      tr.appendChild(makeCell(l.createdBy || "David", "", "Creada por"));
+      tr.appendChild(makeCell(l.note || "-", "", "Nota"));
 
       const tdAct = document.createElement("td");
+      tdAct.setAttribute("data-label", "Acciones");
       const row = document.createElement("div");
       row.className = "row";
       row.style.gap = "6px";
-      row.appendChild(makeBtn("Copiar", "btn-secondary btn-sm", () => copyKey(l.key, "licActionMsg")));
+      row.appendChild(makeBtn("Copiar", "btn-secondary btn-sm", (e) => copyKey(l.key, "licActionMsg", e.currentTarget)));
       row.appendChild(makeBtn("Reset", "btn-warn btn-sm", () => resetLic(l.key)));
       row.appendChild(makeBtn(l.banned ? "Desbanear" : "Ban", "btn-secondary btn-sm", () => banLic(l.key)));
       row.appendChild(makeBtn("Eliminar", "btn-danger btn-sm", () => delLic(l.key)));
@@ -322,20 +389,22 @@ function renderAll() {
   } else {
     for (const r of resellers) {
       const tr = document.createElement("tr");
-      tr.appendChild(makeCell(r.username, "mono"));
+      tr.appendChild(makeCell(r.username, "mono", "Usuario"));
 
       const tdSt = document.createElement("td");
+      tdSt.setAttribute("data-label", "Estado");
       const pill = document.createElement("span");
       pill.className = "pill " + (r.active ? "pill-ok" : "pill-bad");
       pill.textContent = r.active ? "Activo" : "Pausado";
       tdSt.appendChild(pill);
       tr.appendChild(tdSt);
 
-      tr.appendChild(makeCell(String(r.licenseCount || 0)));
-      tr.appendChild(makeCell(r.note || "-"));
-      tr.appendChild(makeCell(fmtDate(r.createdAt)));
+      tr.appendChild(makeCell(String(r.licenseCount || 0), "", "Claves"));
+      tr.appendChild(makeCell(r.note || "-", "", "Nota"));
+      tr.appendChild(makeCell(fmtDate(r.createdAt), "", "Alta"));
 
       const tdAct = document.createElement("td");
+      tdAct.setAttribute("data-label", "Acciones");
       const row = document.createElement("div");
       row.className = "row";
       row.style.gap = "6px";
@@ -363,10 +432,11 @@ function renderAll() {
   } else {
     for (const x of state.logs || []) {
       const tr = document.createElement("tr");
-      tr.appendChild(makeCell(new Date(x.at).toLocaleTimeString("es-MX"), "mono"));
-      tr.appendChild(makeCell(x.event));
+      tr.appendChild(makeCell(new Date(x.at).toLocaleTimeString("es-MX"), "mono", "Hora"));
+      tr.appendChild(makeCell(x.event, "", "Evento"));
 
       const tdSt = document.createElement("td");
+      tdSt.setAttribute("data-label", "Resultado");
       const sp = document.createElement("span");
       const ok = x.status === "VALIDA" || x.status === "OK" || x.status === "ACTIVO";
       sp.className = "pill " + (ok ? "pill-ok" : x.status === "RESET" ? "pill-warn" : "pill-bad");
@@ -374,9 +444,9 @@ function renderAll() {
       tdSt.appendChild(sp);
       tr.appendChild(tdSt);
 
-      tr.appendChild(makeCell(x.key || "-", "mono"));
-      tr.appendChild(makeCell(`${x.iosModel || "-"} ${x.iosVersion || ""}`.trim()));
-      tr.appendChild(makeCell(x.ip || "-", "mono"));
+      tr.appendChild(makeCell(x.key || "-", "mono", "Clave / Usuario"));
+      tr.appendChild(makeCell(`${x.iosModel || "-"} ${x.iosVersion || ""}`.trim(), "", "Dispositivo"));
+      tr.appendChild(makeCell(x.ip || "-", "mono", "IP"));
       logBody.appendChild(tr);
     }
   }
@@ -398,9 +468,12 @@ function setLoginMode(mode) {
   document.getElementById("vipGatePanel").classList.toggle("hidden", !isVip);
 }
 
-function renderVipPortal(data) {
+function renderVipPortal(data, usedKey) {
   const vip = data.vip || {};
   document.getElementById("vipValidBadge").textContent = `Licencia válida · Vigencia: ${fmtDate(data.expiresAt)}`;
+  const keyTxt = String(usedKey || document.getElementById("vipKeyInput").value || "").trim().toUpperCase();
+  const vipKeyEl = document.getElementById("vipUnlockedKey");
+  if (vipKeyEl) vipKeyEl.textContent = keyTxt || "-";
 
   const certA = document.getElementById("vipCertLink");
   certA.href = isSafeLink(vip.certUrl) ? vip.certUrl : "#";
@@ -457,10 +530,13 @@ function renderVipAdmin() {
   tbody.replaceChildren();
   for (const item of vip.esignList || []) {
     const tr = document.createElement("tr");
-    tr.appendChild(makeCell(item.name || "ESign"));
-    tr.appendChild(makeCell(item.cert || "-"));
+    tr.appendChild(makeCell(item.name || "ESign", "", "Nombre"));
+    tr.appendChild(makeCell(item.cert || "-", "", "Certificado"));
     const td = document.createElement("td");
-    td.className = "row";
+    td.setAttribute("data-label", "Acción");
+    const row = document.createElement("div");
+    row.className = "row";
+    row.style.gap = "6px";
     const dl = document.createElement("a");
     dl.className = "btn-secondary btn-sm";
     dl.style.textDecoration = "none";
@@ -470,8 +546,9 @@ function renderVipAdmin() {
       dl.target = "_blank";
       dl.rel = "noopener";
     }
-    td.appendChild(dl);
-    td.appendChild(makeBtn("Eliminar", "btn-danger btn-sm", () => deleteVipEsign(item.id)));
+    row.appendChild(dl);
+    row.appendChild(makeBtn("Eliminar", "btn-danger btn-sm", () => deleteVipEsign(item.id)));
+    td.appendChild(row);
     tr.appendChild(td);
     tbody.appendChild(tr);
   }
@@ -775,7 +852,7 @@ async function unlockVipPortal() {
     return;
   }
   document.getElementById("vipGateErr").textContent = "";
-  renderVipPortal(r);
+  renderVipPortal(r, key);
   document.getElementById("loginView").classList.add("hidden");
   document.getElementById("vipView").classList.remove("hidden");
 }
@@ -887,6 +964,27 @@ document.getElementById("modeAdminBtn").addEventListener("click", () => {
   refresh();
 });
 document.getElementById("modeVipBtn").addEventListener("click", () => setLoginMode("vip"));
+document.getElementById("btnVipPaste").addEventListener("click", async () => {
+  const inp = document.getElementById("vipKeyInput");
+  try {
+    if (navigator.clipboard && navigator.clipboard.readText) {
+      const txt = await navigator.clipboard.readText();
+      if (txt) {
+        inp.value = txt.trim();
+        return;
+      }
+    }
+  } catch {
+    // Algunos navegadores móviles requieren pegar manual en el campo
+  }
+  inp.focus();
+});
+document.getElementById("btnVipCopyKey").addEventListener("click", async (e) => {
+  const txt = document.getElementById("vipUnlockedKey").textContent || "";
+  if (await copyTextSafe(txt)) {
+    flashCopied(e.currentTarget, "✓ Copiada");
+  }
+});
 document.getElementById("btnVipUnlock").addEventListener("click", unlockVipPortal);
 document.getElementById("vipKeyInput").addEventListener("keydown", (e) => {
   if (e.key === "Enter") unlockVipPortal();
@@ -914,10 +1012,21 @@ document.getElementById("btnClearSearch").addEventListener("click", () => {
   document.getElementById("searchInput").value = "";
   renderAll();
 });
-document.getElementById("btnCopyAllCreated").addEventListener("click", () => {
+document.getElementById("btnCopyAllCreated").addEventListener("click", async (e) => {
   const txt = lastCreated.map((c) => c.key).join("\n");
-  navigator.clipboard?.writeText(txt);
-  setMsg(`Copiadas ${lastCreated.length} clave(s).`, "actionMsg");
+  if (await copyTextSafe(txt)) {
+    flashCopied(e.currentTarget, "✓ Copiadas");
+    setMsg(`Copiadas ${lastCreated.length} clave(s).`, "actionMsg");
+  }
+});
+document.getElementById("btnCopyDeliveryCreated").addEventListener("click", async (e) => {
+  const vipUrl = `${window.location.origin}/vip`;
+  const keysTxt = lastCreated.map((c) => `• ${c.key} (${fmtDate(c.expiresAt)})`).join("\n");
+  const msg = `Global External · Acceso VIP\n\nLicencia:\n${keysTxt}\n\nDescarga certificado, IPA y ESign aquí:\n${vipUrl}`;
+  if (await copyTextSafe(msg)) {
+    flashCopied(e.currentTarget, "✓ Entrega copiada");
+    setMsg("Mensaje de entrega VIP copiado para enviar.", "actionMsg");
+  }
 });
 
 for (const id of ["prefixInput", "countInput", "daysInput", "customKeyInput"]) {
